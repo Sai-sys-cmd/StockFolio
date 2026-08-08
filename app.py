@@ -11,6 +11,8 @@ def home():
 def get_price(ticker):
     stock = yf.Ticker(ticker)
     price = stock.info.get("currentPrice")
+    if price is None:
+        return {"error": f"Could not find price for ticker '{ticker}'"}, 404
     return {"ticker": ticker, "price": price}
 
 if __name__ == "__main__":
