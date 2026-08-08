@@ -29,5 +29,21 @@ def add_holding():
     conn.close()
     return {"message": "Holding added"}, 201
 
+@app.route("/api/holdings", methods=["GET"])
+def get_holdings():
+    conn = get_connection()
+    rows = conn.execute("SELECT * FROM holdings").fetchall()
+    conn.close()
+    holdings = [dict(row) for row in rows]
+    return {"holdings": holdings}
+
+@app.route("/api/holdings/<int:holding_id>", methods=["DELETE"])
+def delete_holding(holding_id):
+    conn = get_connection()
+    conn.execute("DELETE FROM holdings WHERE id = ?", (holding_id,))
+    conn.commit()
+    conn.close()
+    return {"message": "Holding deleted"}
+
 if __name__ == "__main__":
     app.run(debug=True, port=5001)
