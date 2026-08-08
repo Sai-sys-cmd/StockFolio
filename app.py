@@ -45,5 +45,33 @@ def delete_holding(holding_id):
     conn.close()
     return {"message": "Holding deleted"}
 
+@app.route("/api/portfolio", methods=["GET"])
+def get_portfolio():
+    conn = get_connection()
+    rows = conn.execute("SELECT * FROM holdings").fetchall()
+    conn.close()
+
+    result = []
+    for row in rows:
+        holding = dict(row)
+        stock = yf.Ticker(holding["ticker"])
+        info = stock.info
+        current_price = info.get("currentPrice", 0)
+        sector = info.get("sector", "Unknown")
+
+        cost_basis = holding["shares"] * holding["buy_price"]
+        current_value = holding["shares"] * current_price
+        gain_loss = current_value - cost_basis
+        gain_loss_percent = (gain_loss / cost_basis * 100) if cost_basis else 0
+
+        holding["current_price"] = current_price
+        holding["sector"] = sector
+        holding["current_value"] = current_value
+        holding["gain_loss"] = gain_loss
+        holding["gain_loss_percent"] = gain_loss_percent
+        result.append(holding)
+
+    return {"portfolio": result}
+
 if __name__ == "__main__":
     app.run(debug=True, port=5001)
