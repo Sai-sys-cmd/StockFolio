@@ -1,9 +1,11 @@
 from flask import Flask, request
+from flask_cors import CORS
 from datetime import datetime
 import yfinance as yf
 from database import init_db, get_connection
 
 app = Flask(__name__)
+CORS(app)
 init_db()
 
 @app.route("/")
