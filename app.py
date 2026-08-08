@@ -1,7 +1,9 @@
 from flask import Flask
 import yfinance as yf
+from database import init_db
 
 app = Flask(__name__)
+init_db()
 
 @app.route("/")
 def home():
