@@ -18,5 +18,12 @@ def init_db():
             date_added TEXT NOT NULL
         )
     """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            total_value REAL NOT NULL,
+            timestamp TEXT NOT NULL
+        )
+    """)
     conn.commit()
     conn.close()

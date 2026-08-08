@@ -1,4 +1,5 @@
 from flask import Flask, request
+from datetime import datetime
 import yfinance as yf
 from database import init_db, get_connection
 
@@ -45,8 +46,7 @@ def delete_holding(holding_id):
     conn.close()
     return {"message": "Holding deleted"}
 
-@app.route("/api/portfolio", methods=["GET"])
-def get_portfolio():
+def calculate_portfolio():
     conn = get_connection()
     rows = conn.execute("SELECT * FROM holdings").fetchall()
     conn.close()
@@ -71,7 +71,33 @@ def get_portfolio():
         holding["gain_loss_percent"] = gain_loss_percent
         result.append(holding)
 
-    return {"portfolio": result}
+    return result
+
+@app.route("/api/portfolio", methods=["GET"])
+def get_portfolio():
+    return {"portfolio": calculate_portfolio()}
+
+@app.route("/api/snapshot", methods=["POST"])
+def save_snapshot():
+    portfolio = calculate_portfolio()
+    total_value = sum(h["current_value"] for h in portfolio)
+    timestamp = datetime.now().isoformat()
+
+    conn = get_connection()
+    conn.execute(
+        "INSERT INTO snapshots (total_value, timestamp) VALUES (?, ?)",
+        (total_value, timestamp)
+    )
+    conn.commit()
+    conn.close()
+    return {"message": "Snapshot saved", "total_value": total_value}, 201
+
+@app.route("/api/snapshots", methods=["GET"])
+def get_snapshots():
+    conn = get_connection()
+    rows = conn.execute("SELECT * FROM snapshots ORDER BY timestamp").fetchall()
+    conn.close()
+    return {"snapshots": [dict(row) for row in rows]}
 
 if __name__ == "__main__":
     app.run(debug=True, port=5001)
