@@ -5,39 +5,141 @@ import {
 } from "recharts";
 import "./App.css";
 
-const COLORS = ["#0088FE", "#00C49F", "#FFBB28", "#FF8042", "#A28DFF", "#FF6699"];
+const COLORS = ["#4C6EF5", "#38A3A5", "#D9A441", "#C7594C", "#8977B5", "#5C8374", "#B08968", "#748CAB"];
+const tooltipStyle = { background: "#1a1d27", border: "1px solid #2c313f", borderRadius: 8, color: "#e5e7eb" };
+const RANGES = ["1D", "1W", "1M", "3M", "1Y", "ALL"];
+
+// little helpers so im not repeating this formatting stuff everywhere
+const dollarFormat = (v) => `$${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+const pieLabel = (entry) => `$${Math.round(entry.value).toLocaleString()}`;
+const formatMoney = (v) => `${v < 0 ? "-" : "+"}$${Math.abs(v).toFixed(2)}`;
+const formatPercent = (v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
+
+// small chart icon for the header so the logo isnt just plain text
+function LogoIcon() {
+  return (
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+      <rect x="3" y="12" width="4" height="9" rx="1" fill="#4C6EF5" />
+      <rect x="10" y="7" width="4" height="14" rx="1" fill="#5C8374" />
+      <rect x="17" y="3" width="4" height="18" rx="1" fill="#D9A441" />
+    </svg>
+  );
+}
 
 function App() {
   const [holdings, setHoldings] = useState([]);
-  const [snapshots, setSnapshots] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [realizedGains, setRealizedGains] = useState([]);
+  const [cashBalance, setCashBalance] = useState(0);
+  const [accountInitialized, setAccountInitialized] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const [ticker, setTicker] = useState("");
   const [shares, setShares] = useState("");
   const [buyPrice, setBuyPrice] = useState("");
+  const [formError, setFormError] = useState("");
+  const [sellAmounts, setSellAmounts] = useState({});
+
+  const [historyRange, setHistoryRange] = useState("1M");
+  const [historyTicker, setHistoryTicker] = useState("ALL");
+
+  const [startingBalanceInput, setStartingBalanceInput] = useState("10000");
+  const [setupError, setSetupError] = useState("");
 
   const fetchPortfolio = () => {
     fetch("http://localhost:5001/api/portfolio")
       .then((res) => res.json())
+      .then((data) => setHoldings(data.portfolio));
+  };
+
+  const fetchHistory = (range = historyRange, tkr = historyTicker) => {
+    fetch(`http://localhost:5001/api/portfolio/history?range=${range}&ticker=${tkr}`)
+      .then((res) => res.json())
+      .then((data) => setHistory(data.history));
+  };
+
+  const fetchRealizedGains = () => {
+    fetch("http://localhost:5001/api/realized-gains")
+      .then((res) => res.json())
+      .then((data) => setRealizedGains(data.realized_gains));
+  };
+
+  const fetchAccount = () => {
+    // this one decides if i see the dashboard or get sent to setup
+    fetch("http://localhost:5001/api/account")
+      .then((res) => res.json())
       .then((data) => {
-        setHoldings(data.portfolio);
+        setCashBalance(data.cash_balance);
+        setAccountInitialized(data.initialized);
         setLoading(false);
+        if (data.initialized) {
+          fetchPortfolio();
+          fetchHistory();
+          fetchRealizedGains();
+        }
       });
   };
 
-  const fetchSnapshots = () => {
-    fetch("http://localhost:5001/api/snapshots")
+  useEffect(() => {
+    fetchAccount();
+  }, []);
+
+  const handleSetupSubmit = (e) => {
+    e.preventDefault();
+    setSetupError("");
+    const amount = parseFloat(startingBalanceInput);
+
+    if (!amount || amount <= 0) {
+      setSetupError("Enter a starting balance greater than $0.");
+      return;
+    }
+
+    fetch("http://localhost:5001/api/account/init", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ starting_balance: amount }),
+    })
       .then((res) => res.json())
-      .then((data) => setSnapshots(data.snapshots));
+      .then((data) => {
+        setCashBalance(data.cash_balance);
+        setAccountInitialized(true);
+        fetchPortfolio();
+        fetchHistory();
+        fetchRealizedGains();
+      });
   };
 
-  useEffect(() => {
-    fetchPortfolio();
-    fetchSnapshots();
-  }, []);
+  const handleRangeChange = (range) => {
+    setHistoryRange(range);
+    fetchHistory(range, historyTicker);
+  };
+
+  const handleHistoryTickerChange = (tkr) => {
+    setHistoryTicker(tkr);
+    fetchHistory(historyRange, tkr);
+  };
+
+  const handleUseMarketPrice = () => {
+    if (!ticker) {
+      setFormError("Type a ticker first, then click Use Market Price.");
+      return;
+    }
+    fetch(`http://localhost:5001/api/price/${ticker.toUpperCase()}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.price) {
+          setBuyPrice(data.price.toString());
+          setFormError("");
+        } else {
+          setFormError(data.error || "Could not fetch price for that ticker.");
+        }
+      });
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    setFormError("");
+
     fetch("http://localhost:5001/api/holdings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -47,192 +149,337 @@ function App() {
         buy_price: parseFloat(buyPrice),
         date_added: new Date().toISOString().split("T")[0],
       }),
+    })
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to add holding");
+        return data;
+      })
+      .then(() => {
+        // clear the form and refresh everything now that theres a new holding
+        setTicker("");
+        setShares("");
+        setBuyPrice("");
+        fetchPortfolio();
+        fetchHistory();
+        fetchAccount();
+      })
+      .catch((err) => setFormError(err.message));
+  };
+
+  const handleSellChange = (id, value) => {
+    setSellAmounts((prev) => ({ ...prev, [id]: value }));
+  };
+
+  const handleSell = (id) => {
+    const sharesToSell = parseFloat(sellAmounts[id]);
+    if (!sharesToSell || sharesToSell <= 0) return;
+
+    fetch(`http://localhost:5001/api/holdings/${id}/sell`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shares: sharesToSell }),
     }).then(() => {
-      setTicker("");
-      setShares("");
-      setBuyPrice("");
+      setSellAmounts((prev) => ({ ...prev, [id]: "" }));
       fetchPortfolio();
+      fetchHistory();
+      fetchRealizedGains();
+      fetchAccount();
     });
   };
 
-  const handleDelete = (id) => {
-    fetch(`http://localhost:5001/api/holdings/${id}`, { method: "DELETE" }).then(() => {
-      fetchPortfolio();
-    });
-  };
+  const handleReset = () => {
+    const confirmed = window.confirm(
+      "Are you sure you want to reset all data? This will permanently delete every holding and all realized gains history, and take you back to the starting screen."
+    );
+    if (!confirmed) return;
 
-  const handleSaveSnapshot = () => {
-    fetch("http://localhost:5001/api/snapshot", { method: "POST" }).then(() => {
-      fetchSnapshots();
+    fetch("http://localhost:5001/api/reset", { method: "DELETE" }).then(() => {
+      // clearing this locally too instead of waiting on another round trip
+      setHoldings([]);
+      setHistory([]);
+      setRealizedGains([]);
+      setCashBalance(0);
+      setAccountInitialized(false);
     });
   };
 
   const getSectorData = () => {
-    const sectorTotals = {};
+    // groups my holdings by sector and adds up the value in each one, feeds the sector chart
+    const totals = {};
     holdings.forEach((h) => {
       const sector = h.sector || "Unknown";
-      sectorTotals[sector] = (sectorTotals[sector] || 0) + h.current_value;
+      totals[sector] = (totals[sector] || 0) + h.current_value;
     });
-    return Object.keys(sectorTotals).map((sector) => ({
-      name: sector,
-      value: sectorTotals[sector],
-    }));
+    return Object.keys(totals).map((name) => ({ name, value: totals[name] }));
   };
 
-  const getSnapshotData = () => {
-    return snapshots.map((s) => {
-      const dt = new Date(s.timestamp);
-      return {
-        label: dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
-        value: Math.round(s.total_value * 100) / 100,
-      };
-    });
+  const getAllocationData = () => {
+    return holdings.map((h) => ({ name: h.ticker, value: h.current_value }));
   };
 
   if (loading) {
     return <div className="loading-screen">Loading...</div>;
   }
 
+  // if theres no account set up yet i show the intro screen instead of the dashboard
+  if (!accountInitialized) {
+    return (
+      <div className="setup-screen">
+        <div className="setup-card">
+          <div className="setup-logo">
+            <LogoIcon />
+            <h1>Portfolio Tracker</h1>
+          </div>
+          <p className="setup-subtitle">
+            A simulated stock portfolio that runs on real, live market prices.
+          </p>
+          <ul className="setup-instructions">
+            <li>Buy and sell mock holdings using prices pulled live from the market</li>
+            <li>Track gain and loss, sector breakdown, and portfolio value over time</li>
+            <li>Pick your own starting cash balance, you can only buy what you can actually afford</li>
+            <li>Nothing here is real. No real money, no real trades, just live prices</li>
+          </ul>
+          <form className="setup-form" onSubmit={handleSetupSubmit}>
+            <label htmlFor="startingBalance">Starting cash balance</label>
+            <input
+              id="startingBalance"
+              type="number"
+              placeholder="10000"
+              value={startingBalanceInput}
+              onChange={(e) => setStartingBalanceInput(e.target.value)}
+            />
+            <button type="submit">Get Started</button>
+          </form>
+          {setupError && <p className="form-error">{setupError}</p>}
+        </div>
+      </div>
+    );
+  }
+
   const sectorData = getSectorData();
-  const snapshotData = getSnapshotData();
-  const totalValue = holdings.reduce((sum, h) => sum + h.current_value, 0);
+  const allocationData = getAllocationData();
+  const holdingsValue = holdings.reduce((sum, h) => sum + h.current_value, 0);
+  const accountValue = cashBalance + holdingsValue;
   const totalGainLoss = holdings.reduce((sum, h) => sum + h.gain_loss, 0);
+  const totalDayChange = holdings.reduce((sum, h) => sum + h.day_change, 0);
+  const totalDayChangePercent = holdingsValue ? (totalDayChange / (holdingsValue - totalDayChange)) * 100 : 0;
+  const totalRealized = realizedGains.reduce((sum, r) => sum + r.gain_loss, 0);
+
+  const bestPerformer = holdings.length
+    ? holdings.reduce((a, b) => (a.gain_loss_percent > b.gain_loss_percent ? a : b))
+    : null;
+  const worstPerformer = holdings.length
+    ? holdings.reduce((a, b) => (a.gain_loss_percent < b.gain_loss_percent ? a : b))
+    : null;
+
+  // decides if the value chart is green or red based on where it ended up vs where it started
+  const chartTrendColor =
+    history.length >= 2 && history[history.length - 1].value < history[0].value ? "#c65a5a" : "#5c8374";
+
+  // spaces out the x axis labels evenly instead of letting recharts pick randomly
+  const tickInterval = history.length > 8 ? Math.ceil(history.length / 8) - 1 : 0;
+
+  const totalCost =
+    shares && buyPrice && !isNaN(parseFloat(shares)) && !isNaN(parseFloat(buyPrice))
+      ? parseFloat(shares) * parseFloat(buyPrice)
+      : null;
+  const insufficientFunds = totalCost !== null && totalCost > cashBalance;
 
   return (
     <div className="app">
       <header className="app-header">
-        <h1>Portfolio Tracker</h1>
+        <div className="app-header-top">
+          <div className="app-logo">
+            <LogoIcon />
+            <h1>Portfolio Tracker</h1>
+          </div>
+          <button className="reset-btn" onClick={handleReset}>Reset All Data</button>
+        </div>
+
         <div className="header-stats">
           <div className="stat">
-            <span className="stat-label">Total Value</span>
-            <span className="stat-value">${totalValue.toFixed(2)}</span>
+            <span className="stat-label">Account Value</span>
+            <span className="stat-value">${accountValue.toFixed(2)}</span>
           </div>
-          <div className={`stat ${totalGainLoss >= 0 ? "positive" : "negative"}`}>
-            <span className="stat-label">Total Gain/Loss</span>
+          <div className="stat">
+            <span className="stat-label">Cash Balance</span>
+            <span className="stat-value">${cashBalance.toFixed(2)}</span>
+          </div>
+          <div className="stat">
+            <span className="stat-label">Holdings Value</span>
+            <span className="stat-value">${holdingsValue.toFixed(2)}</span>
+          </div>
+          <div className={`stat ${totalDayChange >= 0 ? "positive" : "negative"}`}>
+            <span className="stat-label">Today</span>
             <span className="stat-value">
-              {totalGainLoss >= 0 ? "+" : ""}${totalGainLoss.toFixed(2)}
+              {formatMoney(totalDayChange)} ({formatPercent(totalDayChangePercent)})
             </span>
           </div>
+          <div className={`stat ${totalGainLoss >= 0 ? "positive" : "negative"}`}>
+            <span className="stat-label">Unrealized Gain/Loss</span>
+            <span className="stat-value">{formatMoney(totalGainLoss)}</span>
+          </div>
+          <div className={`stat ${totalRealized >= 0 ? "positive" : "negative"}`}>
+            <span className="stat-label">Realized Gain/Loss</span>
+            <span className="stat-value">{formatMoney(totalRealized)}</span>
+          </div>
+          {bestPerformer && (
+            <div className="stat positive">
+              <span className="stat-label">Best Performer</span>
+              <span className="stat-value">{bestPerformer.ticker} {formatPercent(bestPerformer.gain_loss_percent)}</span>
+            </div>
+          )}
+          {worstPerformer && worstPerformer.ticker !== bestPerformer.ticker && (
+            <div className={`stat ${worstPerformer.gain_loss_percent >= 0 ? "positive" : "negative"}`}>
+              <span className="stat-label">Worst Performer</span>
+              <span className="stat-value">{worstPerformer.ticker} {formatPercent(worstPerformer.gain_loss_percent)}</span>
+            </div>
+          )}
         </div>
       </header>
 
       <div className="card">
         <h2>Add Holding</h2>
         <form className="holding-form" onSubmit={handleSubmit}>
-          <input
-            type="text"
-            placeholder="Ticker (e.g. AAPL)"
-            value={ticker}
-            onChange={(e) => setTicker(e.target.value)}
-          />
-          <input
-            type="number"
-            placeholder="Shares"
-            value={shares}
-            onChange={(e) => setShares(e.target.value)}
-          />
-          <input
-            type="number"
-            placeholder="Buy Price"
-            value={buyPrice}
-            onChange={(e) => setBuyPrice(e.target.value)}
-          />
+          <input type="text" placeholder="Ticker (e.g. AAPL)" value={ticker}
+            onChange={(e) => setTicker(e.target.value)} />
+          <input type="number" placeholder="Shares" value={shares}
+            onChange={(e) => setShares(e.target.value)} />
+          <input type="number" placeholder="Buy Price" value={buyPrice}
+            onChange={(e) => setBuyPrice(e.target.value)} />
+          <button type="button" className="secondary-btn" onClick={handleUseMarketPrice}>
+            Use Market Price
+          </button>
           <button type="submit">Add Holding</button>
         </form>
+        {totalCost !== null && (
+          <p className={insufficientFunds ? "cost-preview insufficient" : "cost-preview"}>
+            Total cost: ${totalCost.toFixed(2)}
+            {insufficientFunds && ` (more than your $${cashBalance.toFixed(2)} cash balance)`}
+          </p>
+        )}
+        {formError && <p className="form-error">{formError}</p>}
       </div>
 
       <div className="grid-2">
         <div className="card">
           <h2>Sector Breakdown</h2>
-          <ResponsiveContainer width="100%" height={280}>
-            <PieChart>
-              <Pie
-                data={sectorData}
-                dataKey="value"
-                nameKey="name"
-                cx="50%"
-                cy="50%"
-                outerRadius={90}
-                label
-              >
+          <ResponsiveContainer width="100%" height={300}>
+            <PieChart margin={{ top: 30, right: 30, bottom: 10, left: 30 }}>
+              <Pie data={sectorData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label={pieLabel}>
                 {sectorData.map((entry, index) => (
                   <Cell key={entry.name} fill={COLORS[index % COLORS.length]} />
                 ))}
               </Pie>
-              <Tooltip />
-              <Legend />
+              <Tooltip contentStyle={tooltipStyle} formatter={dollarFormat} />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
             </PieChart>
           </ResponsiveContainer>
         </div>
 
         <div className="card">
-          <div className="card-header-row">
-            <h2>Value Over Time</h2>
-            <button className="secondary-btn" onClick={handleSaveSnapshot}>
-              Save Snapshot
-            </button>
-          </div>
-          <ResponsiveContainer width="100%" height={280}>
-            <AreaChart data={snapshotData}>
-              <defs>
-                <linearGradient id="valueGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#0088FE" stopOpacity={0.5} />
-                  <stop offset="95%" stopColor="#0088FE" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#333" />
-              <XAxis dataKey="label" stroke="#888" />
-              <YAxis domain={["auto", "auto"]} stroke="#888" />
-              <Tooltip />
-              <Area
-                type="monotone"
-                dataKey="value"
-                stroke="#0088FE"
-                strokeWidth={2}
-                fill="url(#valueGradient)"
-              />
-            </AreaChart>
+          <h2>Portfolio Allocation</h2>
+          <ResponsiveContainer width="100%" height={300}>
+            <PieChart margin={{ top: 30, right: 30, bottom: 10, left: 30 }}>
+              <Pie data={allocationData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={80} label={pieLabel}>
+                {allocationData.map((entry, index) => (
+                  <Cell key={entry.name} fill={COLORS[index % COLORS.length]} />
+                ))}
+              </Pie>
+              <Tooltip contentStyle={tooltipStyle} formatter={dollarFormat} />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
+            </PieChart>
           </ResponsiveContainer>
         </div>
       </div>
 
       <div className="card">
+        <div className="card-header-row">
+          <h2>Value Over Time</h2>
+          <div className="chart-controls">
+            <select value={historyTicker} onChange={(e) => handleHistoryTickerChange(e.target.value)}>
+              <option value="ALL">Total Portfolio</option>
+              {holdings.map((h) => (
+                <option key={h.ticker} value={h.ticker}>{h.ticker}</option>
+              ))}
+            </select>
+            <div className="range-buttons">
+              {RANGES.map((r) => (
+                <button
+                  key={r}
+                  className={r === historyRange ? "range-btn active" : "range-btn"}
+                  onClick={() => handleRangeChange(r)}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <ResponsiveContainer width="100%" height={300}>
+          <AreaChart data={history} margin={{ top: 24, right: 20, left: 30, bottom: 0 }}>
+            <defs>
+              <linearGradient id="valueGradient" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%" stopColor={chartTrendColor} stopOpacity={0.5} />
+                <stop offset="95%" stopColor={chartTrendColor} stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid strokeDasharray="3 3" stroke="#262a38" />
+            <XAxis dataKey="date" stroke="#888" interval={tickInterval} minTickGap={20} tick={{ fontSize: 12 }} />
+            <YAxis
+              domain={["auto", "auto"]}
+              stroke="#888"
+              tickFormatter={dollarFormat}
+              width={115}
+              tickCount={6}
+              tick={{ fontSize: 12 }}
+            />
+            <Tooltip contentStyle={tooltipStyle} formatter={dollarFormat} />
+            <Area type="monotone" dataKey="value" stroke={chartTrendColor} strokeWidth={2} fill="url(#valueGradient)" />
+          </AreaChart>
+        </ResponsiveContainer>
+      </div>
+
+      <div className="card">
         <h2>Holdings</h2>
-        <table className="holdings-table">
-          <thead>
-            <tr>
-              <th>Ticker</th>
-              <th>Sector</th>
-              <th>Shares</th>
-              <th>Buy Price</th>
-              <th>Current Price</th>
-              <th>Value</th>
-              <th>Gain/Loss</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {holdings.map((h) => (
-              <tr key={h.id}>
-                <td className="ticker-cell">{h.ticker}</td>
-                <td>{h.sector}</td>
-                <td>{h.shares}</td>
-                <td>${h.buy_price.toFixed(2)}</td>
-                <td>${h.current_price.toFixed(2)}</td>
-                <td>${h.current_value.toFixed(2)}</td>
-                <td className={h.gain_loss >= 0 ? "positive" : "negative"}>
-                  {h.gain_loss >= 0 ? "+" : ""}${h.gain_loss.toFixed(2)} (
-                  {h.gain_loss_percent.toFixed(1)}%)
-                </td>
-                <td>
-                  <button className="delete-btn" onClick={() => handleDelete(h.id)}>
-                    Delete
-                  </button>
-                </td>
+        <div className="table-wrapper">
+          <table className="holdings-table">
+            <thead>
+              <tr>
+                <th>Ticker</th><th>Sector</th><th>Shares</th><th>Buy Price</th>
+                <th>Current Price</th><th>Today</th><th>Value</th><th>Gain/Loss</th><th>Sell</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {holdings.map((h) => (
+                <tr key={h.id}>
+                  <td className="ticker-cell">{h.ticker}</td>
+                  <td>{h.sector}</td>
+                  <td>{h.shares}</td>
+                  <td>${h.buy_price.toFixed(2)}</td>
+                  <td>${h.current_price.toFixed(2)}</td>
+                  <td className={h.day_change >= 0 ? "positive" : "negative"}>
+                    {formatPercent(h.day_change_percent)}
+                  </td>
+                  <td>${h.current_value.toFixed(2)}</td>
+                  <td className={h.gain_loss >= 0 ? "positive" : "negative"}>
+                    {formatMoney(h.gain_loss)} ({formatPercent(h.gain_loss_percent)})
+                  </td>
+                  <td className="sell-cell">
+                    <input
+                      type="number"
+                      placeholder="Qty"
+                      value={sellAmounts[h.id] || ""}
+                      onChange={(e) => handleSellChange(h.id, e.target.value)}
+                    />
+                    <button className="sell-btn" onClick={() => handleSell(h.id)}>Sell</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
