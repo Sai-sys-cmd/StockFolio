@@ -526,3 +526,14 @@ button {
   background: #5c8374;
   color: white;
 }
+
+.market-banner {
+  background: #1f1a0f;
+  border: 1px solid #4a3a1a;
+  color: #d9a441;
+  padding: 12px 20px;
+  border-radius: 10px;
+  font-size: 13px;
+  margin-bottom: 24px;
+  text-align: center;
+}

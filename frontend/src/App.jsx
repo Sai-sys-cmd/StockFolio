@@ -40,6 +40,85 @@ const pieLabel = (entry) => `$${Math.round(entry.value).toLocaleString()}`;
 const formatMoney = (v) => `${v < 0 ? "-" : "+"}$${Math.abs(v).toFixed(2)}`;
 const formatPercent = (v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
 
+// hardcoded us market holidays for 2026 and 2027, doesnt update on its own past that
+// good enough for now, a real version would pull this from an actual calendar
+const MARKET_HOLIDAYS = [
+  "2026-01-01", "2026-01-19", "2026-02-16", "2026-04-03", "2026-05-25",
+  "2026-06-19", "2026-07-03", "2026-09-07", "2026-11-26", "2026-12-25",
+  "2027-01-01", "2027-01-18", "2027-02-15", "2027-03-26", "2027-05-31",
+  "2027-06-18", "2027-07-05", "2027-09-06", "2027-11-25", "2027-12-24",
+];
+
+// grabs the current date and time as if i was standing in toronto, regardless of where the browser actually is
+function getTorontoParts(date) {
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Toronto",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit",
+    hour12: false, weekday: "short",
+  });
+  const parts = fmt.formatToParts(date);
+  const map = {};
+  parts.forEach((p) => (map[p.type] = p.value));
+  return map;
+}
+
+// checks if the market is open right now, toronto time, weekdays 9:30 to 4, minus holidays
+function getMarketStatus() {
+  const parts = getTorontoParts(new Date());
+  const dateStr = `${parts.year}-${parts.month}-${parts.day}`;
+  const isWeekend = parts.weekday === "Sat" || parts.weekday === "Sun";
+  const isHoliday = MARKET_HOLIDAYS.includes(dateStr);
+  const minutesNow = parseInt(parts.hour, 10) * 60 + parseInt(parts.minute, 10);
+  const isWithinHours = minutesNow >= 9 * 60 + 30 && minutesNow < 16 * 60;
+  return { isOpen: !isWeekend && !isHoliday && isWithinHours };
+}
+
+// turns a date string into something readable like "Tuesday, August 11 at 9:30 AM ET"
+function formatOpenLabel(dateStr) {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const anchor = new Date(Date.UTC(y, m - 1, d, 12));
+  const weekday = anchor.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+  const monthDay = anchor.toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
+  return `${weekday}, ${monthDay} at 9:30 AM ET`;
+}
+
+// walks forward day by day to find the next real trading day and time
+function getNextOpenLabel() {
+  const now = new Date();
+  for (let i = 0; i < 10; i++) {
+    const candidate = new Date(now);
+    candidate.setDate(candidate.getDate() + i);
+    const parts = getTorontoParts(candidate);
+    const dateStr = `${parts.year}-${parts.month}-${parts.day}`;
+    const isWeekend = parts.weekday === "Sat" || parts.weekday === "Sun";
+    const isHoliday = MARKET_HOLIDAYS.includes(dateStr);
+    if (isWeekend || isHoliday) continue;
+
+    if (i === 0) {
+      const minutesNow = parseInt(parts.hour, 10) * 60 + parseInt(parts.minute, 10);
+      if (minutesNow < 9 * 60 + 30) {
+        return formatOpenLabel(dateStr);
+      }
+      continue;
+    }
+    return formatOpenLabel(dateStr);
+  }
+  return "soon";
+}
+
+// shows up whenever the market is closed, tells people prices are frozen and when itll reopen
+function MarketStatusBanner() {
+  const status = getMarketStatus();
+  if (status.isOpen) return null;
+
+  return (
+    <div className="market-banner">
+      Market is currently closed. Prices shown are from the last close. Next open: {getNextOpenLabel()}
+    </div>
+  );
+}
+
 // small chart icon for the header so the logo isnt just plain text
 function LogoIcon() {
   return (
@@ -328,7 +407,7 @@ function App() {
     shares && buyPrice && !isNaN(parseFloat(shares)) && !isNaN(parseFloat(buyPrice))
       ? parseFloat(shares) * parseFloat(buyPrice)
       : null;
-  const insufficientFunds = totalCost !== null && totalCost > cashBalance;
+  const insufficientFunds = totalCost !== null && Math.round(totalCost * 100) > Math.round(cashBalance * 100);
 
   return (
     <div className="app">
@@ -395,6 +474,8 @@ function App() {
           {depositError && <p className="form-error">{depositError}</p>}
         </div>
       </header>
+
+      <MarketStatusBanner />
 
       <div className="card">
         <h2>Add Holding</h2>
