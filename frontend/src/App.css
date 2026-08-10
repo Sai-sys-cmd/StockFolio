@@ -153,11 +153,28 @@ body {
   letter-spacing: -0.01em;
 }
 
-/* auto-fit grid wraps onto new rows by itself, no scrollbar needed no matter how many stats i add */
+/* forces every stat card onto one row, if they dont all fit the row scrolls sideways instead of wrapping or squishing */
 .header-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  display: flex;
+  flex-wrap: nowrap;
   gap: 16px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: #2c313f transparent;
+}
+
+.header-stats::-webkit-scrollbar {
+  height: 6px;
+}
+
+.header-stats::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.header-stats::-webkit-scrollbar-thumb {
+  background: #2c313f;
+  border-radius: 10px;
 }
 
 .stat {
@@ -166,7 +183,7 @@ body {
   background: #161923;
   padding: 16px 20px;
   border-radius: 10px;
-  min-width: 0;
+  flex: 0 0 auto;
 }
 
 .stat-label {
@@ -179,13 +196,10 @@ body {
   white-space: nowrap;
 }
 
-/* letting this wrap onto a second line instead of getting cut off, a longer number should never disappear */
 .stat-value {
   font-size: 19px;
   font-weight: 600;
-  line-height: 1.3;
-  white-space: normal;
-  word-break: break-word;
+  white-space: nowrap;
 }
 
 .stat.positive .stat-value {
