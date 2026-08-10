@@ -9,13 +9,14 @@ def get_connection():
     return conn
 
 def init_db():
-    # sets up my tables if they dont exist yet
-    # this runs every time i start the server, its fine if the tables are already there
+    # sets up my tables if they dont exist yet, runs every time i start the server
     conn = get_connection()
 
+    # session_id on everything now, this is how each browser gets its own separate data
     conn.execute("""
         CREATE TABLE IF NOT EXISTS holdings (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
             ticker TEXT NOT NULL,
             shares REAL NOT NULL,
             buy_price REAL NOT NULL,
@@ -26,6 +27,7 @@ def init_db():
     conn.execute("""
         CREATE TABLE IF NOT EXISTS snapshots (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
             total_value REAL NOT NULL,
             timestamp TEXT NOT NULL
         )
@@ -34,6 +36,7 @@ def init_db():
     conn.execute("""
         CREATE TABLE IF NOT EXISTS realized_gains (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
             ticker TEXT NOT NULL,
             shares REAL NOT NULL,
             buy_price REAL NOT NULL,
@@ -43,19 +46,14 @@ def init_db():
         )
     """)
 
-    # just one row here. tracks my cash and whether ive picked a starting balance yet
+    # account is now one row per session instead of one row total
     conn.execute("""
         CREATE TABLE IF NOT EXISTS account (
-            id INTEGER PRIMARY KEY CHECK (id = 1),
+            session_id TEXT PRIMARY KEY,
             cash_balance REAL NOT NULL,
             initialized INTEGER NOT NULL DEFAULT 0
         )
     """)
-
-    # only add this row once, dont want to wipe my balance every restart
-    existing = conn.execute("SELECT * FROM account WHERE id = 1").fetchone()
-    if existing is None:
-        conn.execute("INSERT INTO account (id, cash_balance, initialized) VALUES (1, 0, 0)")
 
     conn.commit()
     conn.close()

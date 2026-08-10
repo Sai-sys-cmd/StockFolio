@@ -9,7 +9,6 @@ CORS(app)  # without this react cant talk to flask, different ports count as dif
 init_db()
 
 # how far back to pull history and what interval to use
-# yfinance gets weird with long ranges at small intervals so i scale it up
 RANGE_MAP = {
     "1D": {"period": "1d", "interval": "5m"},
     "1W": {"period": "5d", "interval": "1d"},
@@ -20,16 +19,19 @@ RANGE_MAP = {
 }
 
 def is_valid_ticker(ticker):
-    # tries to grab a price, if theres nothing there its not a real ticker
     try:
         info = yf.Ticker(ticker).info
         return info.get("currentPrice") is not None
     except Exception:
         return False
 
+def get_session_id():
+    # every request has to tell me who it is, this is how everyones data stays separate
+    return request.headers.get("X-Session-Id")
+
 @app.route("/")
 def home():
-    return "Portfolio Tracker backend is running!"
+    return "StockFolio backend is running!"
 
 @app.route("/api/price/<ticker>")
 def get_price(ticker):
@@ -41,40 +43,76 @@ def get_price(ticker):
 
 @app.route("/api/account", methods=["GET"])
 def get_account():
-    # i check this on load to know which screen to show
+    session_id = get_session_id()
+    if not session_id:
+        return {"error": "Missing session"}, 400
+
     conn = get_connection()
-    row = conn.execute("SELECT cash_balance, initialized FROM account WHERE id = 1").fetchone()
+    row = conn.execute(
+        "SELECT cash_balance, initialized FROM account WHERE session_id = ?", (session_id,)
+    ).fetchone()
     conn.close()
+
     if row is None:
         return {"cash_balance": 0, "initialized": False}
     return {"cash_balance": row["cash_balance"], "initialized": bool(row["initialized"])}
 
 @app.route("/api/account/init", methods=["POST"])
 def init_account():
-    # this is where i pick my starting cash, only happens once or after a reset
+    # picking a starting balance, only happens once per session or after a reset
+    session_id = get_session_id()
+    if not session_id:
+        return {"error": "Missing session"}, 400
+
     data = request.get_json()
     starting_balance = data.get("starting_balance")
-
     if not starting_balance or starting_balance <= 0:
         return {"error": "Starting balance must be a positive number"}, 400
 
     conn = get_connection()
     conn.execute(
-        "UPDATE account SET cash_balance = ?, initialized = 1 WHERE id = 1",
-        (starting_balance,)
+        "INSERT INTO account (session_id, cash_balance, initialized) VALUES (?, ?, 1) "
+        "ON CONFLICT(session_id) DO UPDATE SET cash_balance = ?, initialized = 1",
+        (session_id, starting_balance, starting_balance)
     )
     conn.commit()
     conn.close()
     return {"cash_balance": starting_balance, "initialized": True}, 200
 
+@app.route("/api/account/deposit", methods=["POST"])
+def deposit_cash():
+    # this is the add money feature, just tops up whatever balance the session already has
+    session_id = get_session_id()
+    if not session_id:
+        return {"error": "Missing session"}, 400
+
+    data = request.get_json()
+    amount = data.get("amount")
+    if not amount or amount <= 0:
+        return {"error": "Deposit amount must be a positive number"}, 400
+
+    conn = get_connection()
+    conn.execute(
+        "INSERT INTO account (session_id, cash_balance, initialized) VALUES (?, ?, 1) "
+        "ON CONFLICT(session_id) DO UPDATE SET cash_balance = cash_balance + ?",
+        (session_id, amount, amount)
+    )
+    conn.commit()
+    row = conn.execute("SELECT cash_balance FROM account WHERE session_id = ?", (session_id,)).fetchone()
+    conn.close()
+    return {"cash_balance": row["cash_balance"]}, 200
+
 @app.route("/api/holdings", methods=["POST"])
 def add_holding():
+    session_id = get_session_id()
+    if not session_id:
+        return {"error": "Missing session"}, 400
+
     data = request.get_json()
     ticker = data.get("ticker", "").strip().upper()
     shares = data.get("shares")
     buy_price = data.get("buy_price")
 
-    # basic checks before i even bother calling yfinance
     if not ticker:
         return {"error": "Ticker is required"}, 400
     if not shares or shares <= 0:
@@ -87,10 +125,9 @@ def add_holding():
     cost = round(shares * buy_price, 2)
 
     conn = get_connection()
-    account = conn.execute("SELECT cash_balance FROM account WHERE id = 1").fetchone()
+    account = conn.execute("SELECT cash_balance FROM account WHERE session_id = ?", (session_id,)).fetchone()
     cash_balance = account["cash_balance"] if account else 0
 
-    # cant buy something i cant afford, thats the whole point of having a balance
     if cost > cash_balance:
         conn.close()
         return {
@@ -98,37 +135,50 @@ def add_holding():
         }, 400
 
     conn.execute(
-        "INSERT INTO holdings (ticker, shares, buy_price, date_added) VALUES (?, ?, ?, ?)",
-        (ticker, shares, buy_price, data["date_added"])
+        "INSERT INTO holdings (session_id, ticker, shares, buy_price, date_added) VALUES (?, ?, ?, ?, ?)",
+        (session_id, ticker, shares, buy_price, data["date_added"])
     )
-    conn.execute("UPDATE account SET cash_balance = cash_balance - ? WHERE id = 1", (cost,))
+    conn.execute("UPDATE account SET cash_balance = cash_balance - ? WHERE session_id = ?", (cost, session_id))
     conn.commit()
     conn.close()
     return {"message": "Holding added"}, 201
 
 @app.route("/api/holdings", methods=["GET"])
 def get_holdings():
-    # raw holdings from the db, no live prices yet
+    session_id = get_session_id()
+    if not session_id:
+        return {"error": "Missing session"}, 400
+
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM holdings").fetchall()
+    rows = conn.execute("SELECT * FROM holdings WHERE session_id = ?", (session_id,)).fetchall()
     conn.close()
     return {"holdings": [dict(row) for row in rows]}
 
 @app.route("/api/holdings/<int:holding_id>", methods=["DELETE"])
 def delete_holding(holding_id):
+    session_id = get_session_id()
+    if not session_id:
+        return {"error": "Missing session"}, 400
+
     conn = get_connection()
-    conn.execute("DELETE FROM holdings WHERE id = ?", (holding_id,))
+    conn.execute("DELETE FROM holdings WHERE id = ? AND session_id = ?", (holding_id, session_id))
     conn.commit()
     conn.close()
     return {"message": "Holding deleted"}
 
 @app.route("/api/holdings/<int:holding_id>/sell", methods=["POST"])
 def sell_holding(holding_id):
+    session_id = get_session_id()
+    if not session_id:
+        return {"error": "Missing session"}, 400
+
     data = request.get_json()
     shares_to_sell = data.get("shares")
 
     conn = get_connection()
-    row = conn.execute("SELECT * FROM holdings WHERE id = ?", (holding_id,)).fetchone()
+    row = conn.execute(
+        "SELECT * FROM holdings WHERE id = ? AND session_id = ?", (holding_id, session_id)
+    ).fetchone()
     if row is None:
         conn.close()
         return {"error": "Holding not found"}, 404
@@ -138,27 +188,26 @@ def sell_holding(holding_id):
         conn.close()
         return {"error": "Invalid number of shares to sell"}, 400
 
-    # grab a live price so the sale matches whats actually happening in the market
     stock = yf.Ticker(holding["ticker"])
     current_price = stock.info.get("currentPrice", 0)
     gain_loss = round((current_price - holding["buy_price"]) * shares_to_sell, 2)
     proceeds = round(current_price * shares_to_sell, 2)
 
-    # log it as a realized gain, different from the stuff im still holding
     conn.execute(
-        "INSERT INTO realized_gains (ticker, shares, buy_price, sell_price, gain_loss, date) VALUES (?, ?, ?, ?, ?, ?)",
-        (holding["ticker"], shares_to_sell, holding["buy_price"], current_price, gain_loss, datetime.now().isoformat())
+        "INSERT INTO realized_gains (session_id, ticker, shares, buy_price, sell_price, gain_loss, date) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (session_id, holding["ticker"], shares_to_sell, holding["buy_price"], current_price, gain_loss, datetime.now().isoformat())
     )
 
     remaining_shares = holding["shares"] - shares_to_sell
     if remaining_shares <= 0:
-        # sold it all so the holding is gone now
-        conn.execute("DELETE FROM holdings WHERE id = ?", (holding_id,))
+        conn.execute("DELETE FROM holdings WHERE id = ? AND session_id = ?", (holding_id, session_id))
     else:
-        # partial sell so i just lower the share count
-        conn.execute("UPDATE holdings SET shares = ? WHERE id = ?", (remaining_shares, holding_id))
+        conn.execute(
+            "UPDATE holdings SET shares = ? WHERE id = ? AND session_id = ?",
+            (remaining_shares, holding_id, session_id)
+        )
 
-    conn.execute("UPDATE account SET cash_balance = cash_balance + ? WHERE id = 1", (proceeds,))
+    conn.execute("UPDATE account SET cash_balance = cash_balance + ? WHERE session_id = ?", (proceeds, session_id))
 
     conn.commit()
     conn.close()
@@ -166,27 +215,35 @@ def sell_holding(holding_id):
 
 @app.route("/api/realized-gains", methods=["GET"])
 def get_realized_gains():
+    session_id = get_session_id()
+    if not session_id:
+        return {"error": "Missing session"}, 400
+
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM realized_gains ORDER BY date").fetchall()
+    rows = conn.execute(
+        "SELECT * FROM realized_gains WHERE session_id = ? ORDER BY date", (session_id,)
+    ).fetchall()
     conn.close()
     return {"realized_gains": [dict(row) for row in rows]}
 
 @app.route("/api/reset", methods=["DELETE"])
 def reset_data():
-    # wipes everything and sends me back to setup, theres a popup that confirms first
+    session_id = get_session_id()
+    if not session_id:
+        return {"error": "Missing session"}, 400
+
     conn = get_connection()
-    conn.execute("DELETE FROM holdings")
-    conn.execute("DELETE FROM snapshots")
-    conn.execute("DELETE FROM realized_gains")
-    conn.execute("UPDATE account SET cash_balance = 0, initialized = 0 WHERE id = 1")
+    conn.execute("DELETE FROM holdings WHERE session_id = ?", (session_id,))
+    conn.execute("DELETE FROM snapshots WHERE session_id = ?", (session_id,))
+    conn.execute("DELETE FROM realized_gains WHERE session_id = ?", (session_id,))
+    conn.execute("DELETE FROM account WHERE session_id = ?", (session_id,))
     conn.commit()
     conn.close()
     return {"message": "All data reset"}, 200
 
-def calculate_portfolio():
-    # the main function here, takes raw holdings and adds live prices plus all the math
+def calculate_portfolio(session_id):
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM holdings").fetchall()
+    rows = conn.execute("SELECT * FROM holdings WHERE session_id = ?", (session_id,)).fetchall()
     conn.close()
 
     result = []
@@ -218,17 +275,23 @@ def calculate_portfolio():
 
 @app.route("/api/portfolio", methods=["GET"])
 def get_portfolio():
-    return {"portfolio": calculate_portfolio()}
+    session_id = get_session_id()
+    if not session_id:
+        return {"error": "Missing session"}, 400
+    return {"portfolio": calculate_portfolio(session_id)}
 
 @app.route("/api/portfolio/history", methods=["GET"])
 def get_portfolio_history():
-    # builds the data for my value chart, can filter to one ticker or the whole thing
+    session_id = get_session_id()
+    if not session_id:
+        return {"error": "Missing session"}, 400
+
     range_key = request.args.get("range", "1M")
     ticker_filter = request.args.get("ticker")
     params = RANGE_MAP.get(range_key, RANGE_MAP["1M"])
 
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM holdings").fetchall()
+    rows = conn.execute("SELECT * FROM holdings WHERE session_id = ?", (session_id,)).fetchall()
     conn.close()
     holdings = [dict(row) for row in rows]
 
@@ -243,7 +306,6 @@ def get_portfolio_history():
         stock = yf.Ticker(h["ticker"])
         hist = stock.history(period=params["period"], interval=params["interval"])
         for date, day_row in hist.iterrows():
-            # label changes depending on zoom level, no point showing a full date for intraday
             if params["interval"] == "5m":
                 label = date.strftime("%H:%M")
             elif params["interval"] == "1mo":

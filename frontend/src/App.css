@@ -64,7 +64,7 @@ body {
 
 .setup-logo h1 {
   margin: 0;
-  font-size: 24px;
+  font-size: 21px;
   font-weight: 600;
 }
 
@@ -469,4 +469,46 @@ button {
   .card {
     padding: 20px;
   }
+}
+
+.deposit-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.deposit-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.deposit-form input {
+  background: #0f1117;
+  border: 1px solid #2c313f;
+  color: #e5e7eb;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  width: 170px;
+}
+
+.deposit-form input:focus {
+  outline: none;
+  border-color: #4c6ef5;
+}
+
+.deposit-form button {
+  background: transparent;
+  border: 1px solid #5c8374;
+  color: #5c8374;
+  padding: 9px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.deposit-form button:hover {
+  background: #5c8374;
+  color: white;
 }

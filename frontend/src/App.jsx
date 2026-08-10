@@ -5,6 +5,31 @@ import {
 } from "recharts";
 import "./App.css";
 
+const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5001";
+
+// gives this browser its own id, saved locally, so my data never mixes with anyone elses
+function getSessionId() {
+  let id = localStorage.getItem("portfolio_session_id");
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem("portfolio_session_id", id);
+  }
+  return id;
+}
+
+const SESSION_ID = getSessionId();
+
+// wraps fetch so i dont forget to attach my session id on every single call
+function apiFetch(path, options = {}) {
+  return fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers: {
+      ...(options.headers || {}),
+      "X-Session-Id": SESSION_ID,
+    },
+  });
+}
+
 const COLORS = ["#4C6EF5", "#38A3A5", "#D9A441", "#C7594C", "#8977B5", "#5C8374", "#B08968", "#748CAB"];
 const tooltipStyle = { background: "#1a1d27", border: "1px solid #2c313f", borderRadius: 8, color: "#e5e7eb" };
 const RANGES = ["1D", "1W", "1M", "3M", "1Y", "ALL"];
@@ -46,27 +71,30 @@ function App() {
   const [startingBalanceInput, setStartingBalanceInput] = useState("10000");
   const [setupError, setSetupError] = useState("");
 
+  const [depositAmount, setDepositAmount] = useState("");
+  const [depositError, setDepositError] = useState("");
+
   const fetchPortfolio = () => {
-    fetch("http://localhost:5001/api/portfolio")
+    apiFetch("/api/portfolio")
       .then((res) => res.json())
       .then((data) => setHoldings(data.portfolio));
   };
 
   const fetchHistory = (range = historyRange, tkr = historyTicker) => {
-    fetch(`http://localhost:5001/api/portfolio/history?range=${range}&ticker=${tkr}`)
+    apiFetch(`/api/portfolio/history?range=${range}&ticker=${tkr}`)
       .then((res) => res.json())
       .then((data) => setHistory(data.history));
   };
 
   const fetchRealizedGains = () => {
-    fetch("http://localhost:5001/api/realized-gains")
+    apiFetch("/api/realized-gains")
       .then((res) => res.json())
       .then((data) => setRealizedGains(data.realized_gains));
   };
 
   const fetchAccount = () => {
     // this one decides if i see the dashboard or get sent to setup
-    fetch("http://localhost:5001/api/account")
+    apiFetch("/api/account")
       .then((res) => res.json())
       .then((data) => {
         setCashBalance(data.cash_balance);
@@ -94,7 +122,7 @@ function App() {
       return;
     }
 
-    fetch("http://localhost:5001/api/account/init", {
+    apiFetch("/api/account/init", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ starting_balance: amount }),
@@ -106,6 +134,28 @@ function App() {
         fetchPortfolio();
         fetchHistory();
         fetchRealizedGains();
+      });
+  };
+
+  const handleDeposit = (e) => {
+    e.preventDefault();
+    setDepositError("");
+    const amount = parseFloat(depositAmount);
+
+    if (!amount || amount <= 0) {
+      setDepositError("Enter an amount greater than $0.");
+      return;
+    }
+
+    apiFetch("/api/account/deposit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ amount }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        setCashBalance(data.cash_balance);
+        setDepositAmount("");
       });
   };
 
@@ -124,7 +174,7 @@ function App() {
       setFormError("Type a ticker first, then click Use Market Price.");
       return;
     }
-    fetch(`http://localhost:5001/api/price/${ticker.toUpperCase()}`)
+    apiFetch(`/api/price/${ticker.toUpperCase()}`)
       .then((res) => res.json())
       .then((data) => {
         if (data.price) {
@@ -140,7 +190,7 @@ function App() {
     e.preventDefault();
     setFormError("");
 
-    fetch("http://localhost:5001/api/holdings", {
+    apiFetch("/api/holdings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -156,7 +206,6 @@ function App() {
         return data;
       })
       .then(() => {
-        // clear the form and refresh everything now that theres a new holding
         setTicker("");
         setShares("");
         setBuyPrice("");
@@ -175,7 +224,7 @@ function App() {
     const sharesToSell = parseFloat(sellAmounts[id]);
     if (!sharesToSell || sharesToSell <= 0) return;
 
-    fetch(`http://localhost:5001/api/holdings/${id}/sell`, {
+    apiFetch(`/api/holdings/${id}/sell`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ shares: sharesToSell }),
@@ -194,8 +243,7 @@ function App() {
     );
     if (!confirmed) return;
 
-    fetch("http://localhost:5001/api/reset", { method: "DELETE" }).then(() => {
-      // clearing this locally too instead of waiting on another round trip
+    apiFetch("/api/reset", { method: "DELETE" }).then(() => {
       setHoldings([]);
       setHistory([]);
       setRealizedGains([]);
@@ -205,7 +253,6 @@ function App() {
   };
 
   const getSectorData = () => {
-    // groups my holdings by sector and adds up the value in each one, feeds the sector chart
     const totals = {};
     holdings.forEach((h) => {
       const sector = h.sector || "Unknown";
@@ -222,14 +269,13 @@ function App() {
     return <div className="loading-screen">Loading...</div>;
   }
 
-  // if theres no account set up yet i show the intro screen instead of the dashboard
   if (!accountInitialized) {
     return (
       <div className="setup-screen">
         <div className="setup-card">
           <div className="setup-logo">
             <LogoIcon />
-            <h1>Portfolio Tracker</h1>
+            <h1>StockFolio</h1>
           </div>
           <p className="setup-subtitle">
             A simulated stock portfolio that runs on real, live market prices.
@@ -273,11 +319,9 @@ function App() {
     ? holdings.reduce((a, b) => (a.gain_loss_percent < b.gain_loss_percent ? a : b))
     : null;
 
-  // decides if the value chart is green or red based on where it ended up vs where it started
   const chartTrendColor =
     history.length >= 2 && history[history.length - 1].value < history[0].value ? "#c65a5a" : "#5c8374";
 
-  // spaces out the x axis labels evenly instead of letting recharts pick randomly
   const tickInterval = history.length > 8 ? Math.ceil(history.length / 8) - 1 : 0;
 
   const totalCost =
@@ -292,7 +336,7 @@ function App() {
         <div className="app-header-top">
           <div className="app-logo">
             <LogoIcon />
-            <h1>Portfolio Tracker</h1>
+            <h1>StockFolio</h1>
           </div>
           <button className="reset-btn" onClick={handleReset}>Reset All Data</button>
         </div>
@@ -336,6 +380,19 @@ function App() {
               <span className="stat-value">{worstPerformer.ticker} {formatPercent(worstPerformer.gain_loss_percent)}</span>
             </div>
           )}
+        </div>
+
+        <div className="deposit-row">
+          <form className="deposit-form" onSubmit={handleDeposit}>
+            <input
+              type="number"
+              placeholder="Amount to add"
+              value={depositAmount}
+              onChange={(e) => setDepositAmount(e.target.value)}
+            />
+            <button type="submit">Add Money</button>
+          </form>
+          {depositError && <p className="form-error">{depositError}</p>}
         </div>
       </header>
 
