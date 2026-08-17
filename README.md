@@ -9,7 +9,7 @@
 
 A simulated stock portfolio tracker that runs on real, live market data. Add mock holdings, buy and sell at actual current prices, and watch your gains and losses move with the real market.
 
-**Live demo:** [stockfolio-tracker.vercel.app](https://stockfolio-tracker.vercel.app/)
+**Live demo:** [stockfolio-tracker.vercel.app](https://stockfolio-tracker.vercel.app/) *(Note: First load takes about a minute due to the free Render backend.)*
 
 ## What it does
 
