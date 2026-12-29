@@ -131,7 +131,7 @@ frontend/src/
 
 **Backups.** The free hosting tier wipes the database every time the server sleeps or redeploys. So the browser keeps a copy of your portfolio, and quietly restores it when the server comes back empty.
 
-**Commands.** `commands.js` only reads what you typed and says what it means, it never touches your account. Anything it isn't sure about comes back as "unclear", so a typo can't turn into a trade. If you type a company name where it needs a ticker, it suggests one instead of guessing.
+**Commands.** `commands.js` only reads what you typed and says what it means, it never touches your account. Anything it can't read comes back as "unclear" and nothing happens. A command it can read runs as soon as you press Enter, so check what it says it's about to do. If you type a company name where it needs a ticker, it suggests one instead of guessing.
 
 **Charts.** No chart library, it's one SVG drawn by `Plot.jsx`. The dots under the line are like the lights on an old exchange ticker board, same as the logo. Colour always means something here: green is up, red is down, blue is the S&P 500.
 
