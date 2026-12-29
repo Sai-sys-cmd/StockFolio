@@ -52,6 +52,7 @@ class FakeYahoo:
             "meta": {
                 "regularMarketPrice": q["price"], "chartPreviousClose": q["previous_close"],
                 "currency": q["currency"], "instrumentType": q["type"], "longName": f"{ticker} Inc.", "gmtoffset": -18000,
+                "fiftyTwoWeekHigh": q["price"] * 1.5, "fiftyTwoWeekLow": q["price"] / 2,
             },
             "timestamp": [int(datetime.fromisoformat(d).replace(tzinfo=timezone.utc).timestamp()) for d, _ in points],
             "indicators": {"quote": [{"close": [c for _, c in points]}]},
@@ -69,7 +70,7 @@ def yahoo(monkeypatch):
 @pytest.fixture
 def api(yahoo):
     with transaction() as conn:
-        for table in ("holdings", "realized_gains", "account"):
+        for table in ("holdings", "realized_gains", "activity", "watchlist", "account"):
             conn.execute(f"DELETE FROM {table}")
     return Api(app_module.app.test_client())
 
@@ -90,6 +91,9 @@ class Api:
     def post(self, path, body=None):
         return self.client.post(path, json=body, headers=self.headers)
 
+    def put(self, path):
+        return self.client.put(path, headers=self.headers)
+
     def delete(self, path):
         return self.client.delete(path, headers=self.headers)
 
@@ -102,6 +106,9 @@ class Api:
         if price is not None:
             body["buy_price"] = price
         return self.post("/api/holdings", body)
+
+    def sell(self, ticker, shares):
+        return self.post("/api/sell", {"ticker": ticker, "shares": shares})
 
     def portfolio(self):
         response = self.get("/api/portfolio")

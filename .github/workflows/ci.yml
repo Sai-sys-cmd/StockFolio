@@ -55,7 +55,8 @@ jobs:
           quotes = market.get_quotes(["AAPL", "SPY", "BTC-USD"])
           for ticker, quote in quotes.items():
               print(ticker, quote)
-          points, missing = market.get_value_history({"AAPL": 1, "SPY": 1}, "1M")
-          print(len(points), "history points, missing:", missing)
-          assert all(quotes.values()) and quotes["AAPL"]["sector"] == "Technology" and points and not missing
+          history = market.get_value_history({"AAPL": 1, "SPY": 1}, "1M")
+          print(len(history["points"]), "history points, missing:", history["missing"])
+          assert all(quotes.values()) and quotes["AAPL"]["sector"] == "Technology"
+          assert history["points"][-1]["benchmark"] and not history["missing"]
           PY

@@ -27,29 +27,29 @@ def test_one_bad_ticker_doesnt_sink_the_rest(yahoo):
 def test_history_carries_the_last_price_over_a_gap(yahoo):
     yahoo.history["AAPL"] = [("2026-01-05T14:30", 10), ("2026-01-06T14:30", None), ("2026-01-07T14:30", 12)]
     yahoo.history["XOM"] = [("2026-01-05T14:30", 100), ("2026-01-06T14:30", 101), ("2026-01-07T14:30", 102)]
-    points, missing = market.get_value_history({"AAPL": 1, "XOM": 1}, "1M")
-    assert [p["value"] for p in points] == [110, 111, 114]
-    assert missing == []
+    result = market.get_value_history({"AAPL": 1, "XOM": 1}, "1M")
+    assert [p["value"] for p in result["points"]] == [110, 111, 114]
+    assert result["missing"] == []
 
 
 def test_history_starts_once_every_ticker_exists(yahoo):
     yahoo.history["XOM"] = [("2026-01-05T14:30", 100), ("2026-01-06T14:30", 100), ("2026-01-07T14:30", 100)]
     yahoo.history["AAPL"] = [("2026-01-06T14:30", 10), ("2026-01-07T14:30", 11)]
-    points, _ = market.get_value_history({"AAPL": 1, "XOM": 1}, "ALL")
-    assert points == [{"date": "2026-01-06", "value": 110}, {"date": "2026-01-07", "value": 111}]
+    result = market.get_value_history({"AAPL": 1, "XOM": 1}, "ALL")
+    assert [(p["date"], p["value"]) for p in result["points"]] == [("2026-01-06", 110), ("2026-01-07", 111)]
 
 
 def test_history_reports_what_it_left_out(yahoo):
     yahoo.history["AAPL"] = [("2026-01-05T14:30", 10)]
-    points, missing = market.get_value_history({"AAPL": 1, "NOPE": 5}, "1M")
-    assert [p["value"] for p in points] == [10]
-    assert missing == ["NOPE"]
+    result = market.get_value_history({"AAPL": 1, "NOPE": 5}, "1M")
+    assert [p["value"] for p in result["points"]] == [10]
+    assert result["missing"] == ["NOPE"]
 
 
 def test_intraday_points_keep_their_time(yahoo):
     yahoo.history["AAPL"] = [("2026-01-05T14:30", 10)]
-    points, _ = market.get_value_history({"AAPL": 1}, "1D")
-    assert points[0]["date"] == "2026-01-05T14:30:00Z"
+    result = market.get_value_history({"AAPL": 1}, "1D")
+    assert result["points"][0]["date"] == "2026-01-05T14:30:00Z"
 
 
 def test_search_hides_what_cant_be_bought(yahoo):
@@ -77,3 +77,16 @@ def test_second_host_is_tried_when_the_first_refuses(monkeypatch):
     monkeypatch.setattr(market, "_session", lambda: session)
     assert market._get_json("/x", {}) == {"ok": True}
     assert len(session.urls) == 2
+
+
+def test_benchmark_is_left_out_when_it_doesnt_go_back_far_enough(yahoo):
+    yahoo.history["AAPL"] = [("2026-01-05T14:30", 10), ("2026-01-06T14:30", 11)]
+    yahoo.history["^GSPC"] = [("2026-01-06T14:30", 6000)]
+    points = market.get_value_history({"AAPL": 1}, "ALL")["points"]
+    assert [p["benchmark"] for p in points] == [None, None]
+
+
+def test_long_sparklines_are_thinned_out():
+    values = list(range(500))
+    thin = market._thin_out(values, 40)
+    assert (len(thin), thin[0], thin[-1]) == (40, 0, 499)
