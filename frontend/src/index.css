@@ -23,8 +23,12 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 400 0.8125rem/1.55 "Martian Mono Variable", ui-monospace, Menlo, monospace;
+  /* dont turn this into the font shorthand. the build squashes font-stretch into it,
+     a percentage isnt allowed in there, and browsers then drop the whole rule */
+  font-family: "Martian Mono Variable", ui-monospace, Menlo, monospace;
+  font-size: 0.8125rem;
   font-stretch: 87.5%;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
 
