@@ -60,14 +60,17 @@ async function request(path, { method = "GET", body } = {}) {
 // the free host wipes the database whenever the server sleeps, so this browser keeps its own copy
 export function saveBackup(data) {
   const pick = (row, keys) => Object.fromEntries(keys.map((k) => [k, row[k]]));
-  localStorage.setItem(
-    BACKUP_KEY,
-    JSON.stringify({
-      cash_balance: data.cash_balance,
-      holdings: data.portfolio.map((h) => pick(h, ["ticker", "shares", "buy_price", "date_added"])),
-      realized_gains: data.realized_gains.map((g) => pick(g, ["ticker", "shares", "buy_price", "sell_price", "date"])),
-    })
-  );
+  const backup = {
+    cash_balance: data.cash_balance,
+    holdings: data.portfolio.map((h) => pick(h, ["ticker", "shares", "buy_price", "date_added"])),
+    realized_gains: data.realized_gains.map((g) => pick(g, ["ticker", "shares", "buy_price", "sell_price", "date"])),
+    // sells are left out, the server rebuilds those from realized_gains
+    activity: data.activity
+      .filter((entry) => entry.type !== "sell")
+      .map((entry) => pick(entry, ["type", "ticker", "shares", "price", "amount", "date"])),
+    watchlist: data.watchlist.map((w) => w.ticker),
+  };
+  localStorage.setItem(BACKUP_KEY, JSON.stringify(backup));
 }
 
 export function clearBackup() {
@@ -82,29 +85,38 @@ function readBackup() {
   }
 }
 
+// vercel and render dont finish deploying at the same time, so for a minute or two this can be talking
+// to an older backend that doesnt send these yet
+const getPortfolio = async () => ({ activity: [], watchlist: [], ...(await request("/api/portfolio")) });
+
+export const restoreAccount = (backup) => request("/api/account/restore", { method: "POST", body: backup });
+
 // loads everything the dashboard shows. if the server forgot about me, gives it my copy back first
 export async function loadPortfolio() {
-  const data = await request("/api/portfolio");
+  const data = await getPortfolio();
   const backup = data.initialized ? null : readBackup();
   if (!backup) return data;
 
   try {
-    await request("/api/account/restore", { method: "POST", body: backup });
+    await restoreAccount(backup);
   } catch (err) {
     if (err.status === 400) clearBackup(); // unreadable, no point trying it again next time
     else if (err.code !== "account_exists") throw err; // another tab already restored it, thats fine
   }
-  return request("/api/portfolio");
+  return getPortfolio();
 }
 
-export const getHistory = (range, ticker) =>
-  request(`/api/portfolio/history?${new URLSearchParams({ range, ticker })}`);
-export const getPrice = (ticker) => request(`/api/price/${encodeURIComponent(ticker)}`);
+export async function getHistory(ticker, range) {
+  const path = ticker ? `/api/quote/${encodeURIComponent(ticker)}/history` : "/api/portfolio/history";
+  return { points: [], sparklines: {}, missing: [], ...(await request(`${path}?${new URLSearchParams({ range })}`)) };
+}
+export const getQuote = (ticker) => request(`/api/quote/${encodeURIComponent(ticker)}`);
 export const searchTickers = (q) => request(`/api/search?${new URLSearchParams({ q })}`);
 export const startAccount = (starting_balance) =>
   request("/api/account/init", { method: "POST", body: { starting_balance } });
 export const deposit = (amount) => request("/api/account/deposit", { method: "POST", body: { amount } });
-export const buyHolding = (order) => request("/api/holdings", { method: "POST", body: order });
-export const sellHolding = (id, shares) =>
-  request(`/api/holdings/${id}/sell`, { method: "POST", body: { shares } });
+export const buyStock = (order) => request("/api/holdings", { method: "POST", body: order });
+export const sellStock = (order) => request("/api/sell", { method: "POST", body: order });
+export const watchStock = (ticker) => request(`/api/watchlist/${encodeURIComponent(ticker)}`, { method: "PUT" });
+export const unwatchStock = (ticker) => request(`/api/watchlist/${encodeURIComponent(ticker)}`, { method: "DELETE" });
 export const resetAccount = () => request("/api/reset", { method: "DELETE" });

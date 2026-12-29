@@ -1,69 +1,85 @@
 import { useState } from "react";
-import { formatChange, formatDollars, formatPercent, formatPrice, formatShares, signClass } from "../format.js";
-import { useSubmit } from "../useSubmit.js";
+import {
+  formatChange, formatDollars, formatPercent, formatPrice, formatShare, formatShares, plural, signClass,
+} from "../format.js";
+import Sparkline from "./Sparkline.jsx";
 
-function SellForm({ holding, onSell }) {
-  const [amount, setAmount] = useState("");
-  const { submit, busy, error } = useSubmit(async () => {
-    await onSell(holding, Number(amount));
-    setAmount("");
+const COLUMNS = [
+  { key: "ticker", label: "Stock" },
+  { key: null, label: "Trend", className: "wide-only" },
+  { key: "shares", label: "Shares", className: "wide-only number" },
+  { key: "dayPercent", label: "Price", className: "wide-only number" },
+  { key: "value", label: "Value", className: "number" },
+  { key: "gain", label: "Gain", className: "number" },
+];
+
+export default function Holdings({ positions, invested, sparklines, onOpen }) {
+  const [sort, setSort] = useState({ key: "value", down: true });
+
+  const sorted = [...positions].sort((a, b) => {
+    const order = sort.key === "ticker" ? a.ticker.localeCompare(b.ticker) : a[sort.key] - b[sort.key];
+    return sort.down ? -order : order;
   });
+  // numbers are more useful biggest first, names from a to z
+  const sortBy = (key) => setSort((old) => ({ key, down: old.key === key ? !old.down : key !== "ticker" }));
+
+  if (positions.length === 0) {
+    return (
+      <section>
+        <h2>Holdings</h2>
+        <p className="empty">Nothing yet. Search for a company you know and buy a share or two.</p>
+      </section>
+    );
+  }
 
   return (
-    <>
-      <form className="sell-form" onSubmit={submit}>
-        <input
-          type="number" min="0" step="any" required placeholder="Qty" aria-label={`Shares of ${holding.ticker} to sell`}
-          value={amount} onChange={(e) => setAmount(e.target.value)}
-        />
-        <button type="button" className="max-btn" onClick={() => setAmount(String(holding.shares))}>Max</button>
-        <button type="submit" className="sell-btn" disabled={busy}>{busy ? "Selling..." : "Sell"}</button>
-      </form>
-      {error && <p className="form-error sell-error" role="alert">{error}</p>}
-    </>
-  );
-}
-
-export default function Holdings({ holdings, onSell }) {
-  return (
-    <section className="card">
+    <section>
       <h2>Holdings</h2>
-      {holdings.length === 0 ? (
-        <p className="empty">Nothing here yet. Add your first holding above.</p>
-      ) : (
-        <div className="table-wrapper">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Ticker</th><th>Sector</th><th>Shares</th><th>Buy Price</th>
-                <th>Current Price</th><th>Today</th><th>Value</th><th>Gain/Loss</th><th>Sell</th>
+      <table className="holdings">
+        <thead>
+          <tr>
+            {COLUMNS.map(({ key, label, className }) => (
+              <th
+                key={label} scope="col" className={className}
+                aria-sort={key && sort.key === key ? (sort.down ? "descending" : "ascending") : undefined}
+              >
+                {key ? <button type="button" onClick={() => sortBy(key)}>{label}</button> : label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((p) => {
+            const noPrice = p.priceStatus === "unavailable";
+            return (
+              <tr key={p.ticker}>
+                <td>
+                  <button type="button" className="row-link" onClick={() => onOpen(p.ticker)}>{p.ticker}</button>
+                  <small className="wide-only">{p.name}</small>
+                  <small className="narrow-only">{plural(p.shares, "share")}</small>
+                </td>
+                <td className="wide-only"><Sparkline values={sparklines[p.ticker]} /></td>
+                <td className="wide-only number">
+                  {formatShares(p.shares)}
+                  <small>cost {formatPrice(p.averageCost)}</small>
+                </td>
+                <td className="wide-only number">
+                  {noPrice ? "No price" : formatPrice(p.price)}
+                  {!noPrice && <small className={signClass(p.dayPercent)}>{formatPercent(p.dayPercent)}</small>}
+                </td>
+                <td className="number">
+                  {formatDollars(p.value)}
+                  <small>{formatShare((p.value / invested) * 100)} of holdings</small>
+                </td>
+                <td className={`number ${noPrice ? "" : signClass(p.gain)}`}>
+                  {noPrice ? "Unknown" : formatChange(p.gain)}
+                  {!noPrice && <small className={signClass(p.gain)}>{formatPercent(p.gainPercent)}</small>}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {holdings.map((h) => {
-                const noPrice = h.price_status === "unavailable";
-                return (
-                  <tr key={h.id}>
-                    <td className="ticker-cell" title={h.name}>{h.ticker}</td>
-                    <td>{h.sector}</td>
-                    <td>{formatShares(h.shares)}</td>
-                    <td>{formatPrice(h.buy_price)}</td>
-                    <td>{noPrice ? "Unavailable" : formatPrice(h.current_price)}</td>
-                    <td className={noPrice ? "" : signClass(h.day_change)}>
-                      {noPrice ? "-" : formatPercent(h.day_change_percent)}
-                    </td>
-                    <td>{formatDollars(h.current_value)}</td>
-                    <td className={noPrice ? "" : signClass(h.gain_loss)}>
-                      {noPrice ? "-" : `${formatChange(h.gain_loss)} (${formatPercent(h.gain_loss_percent)})`}
-                    </td>
-                    <td><SellForm holding={h} onSell={onSell} /></td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+            );
+          })}
+        </tbody>
+      </table>
     </section>
   );
 }

@@ -8,37 +8,50 @@
 ![Vercel](https://img.shields.io/badge/Vercel-000000?style=flat&logo=vercel&logoColor=white)
 ![Render](https://img.shields.io/badge/Render-46E3B7?style=flat&logo=render&logoColor=white)
 
-A simulated stock portfolio tracker that runs on real market data. Start with some fake cash, buy and sell at actual current prices, and watch your gains and losses move with the real market.
+Real prices, pretend money. Start with some fake cash, buy and sell stocks, funds and crypto at what they cost right now, and find out how you would have done.
 
-**Live demo:** [stockfolio-tracker.vercel.app](https://stockfolio-tracker.vercel.app/) *(The first load can take about a minute, the free backend goes to sleep when nobody is using it.)*
+**Live demo:** [stockfolio-tracker.vercel.app](https://stockfolio-tracker.vercel.app/) *(The first load can take about a minute, the free backend goes to sleep when nobody is using it. Hit "Look around with a sample portfolio" if you just want to see it working.)*
 
-![Dashboard overview](screenshots/dashboard.png)
+![The dashboard, with the account value, its chart against the S&P 500, holdings and the order ticket](screenshots/dashboard.png)
 
 ## What it does
 
-- Buy and sell US stocks, ETFs, mutual funds and crypto at current prices, fractional shares included
-- Leave the buy price blank to use the live price, or type your own to track something you bought earlier
-- Ticker suggestions as you type, so you can search "apple" instead of knowing it's AAPL
-- Set a starting cash balance, buying is capped at what you can afford
-- Realized and unrealized gains tracked separately, with a history of everything you've sold
-- Sector breakdown and portfolio allocation charts
-- Value over time chart from one day to all time, for the whole portfolio or one ticker
-- Prices refresh every minute while the market is open, and a banner tells you when it's closed
-- No login, each browser gets its own portfolio automatically
+**Trading**
+- Buy and sell US stocks, ETFs, mutual funds and crypto at current prices
+- Order in shares or in dollars, so "$500 of Nvidia" works
+- Search by name, you don't need to know Apple is AAPL
+- Already own something? Put in the price you paid and track it from there
+
+**Seeing how you're doing**
+- Your holdings charted from one day to all time, with the S&P 500 drawn on top so you know if you'd have been better off in an index fund
+- Unrealized and realized gains kept separate
+- Where your money is, split by sector, with cash included
+- A log of everything you've bought, sold and added, which downloads as a CSV
+
+**Looking around**
+- A page for any stock with its chart, day range, 52 week range and volume, whether you own it or not
+- A watchlist for the ones you're not ready to buy
+- A sample portfolio, so you can poke around without setting anything up
+
+**The rest**
+- Prices refresh every minute while there's something trading
+- Light and dark, works on phones, and the charts work from the keyboard
+- No login, each browser gets its own portfolio
 
 ## Screenshots
 
-**Sector breakdown and portfolio allocation**
-![Sector breakdown and portfolio allocation](screenshots/charts.png)
+**Any stock, up close**
+![Apple's price, its year against the S&P 500, day and 52 week ranges, and buy, sell and watch buttons](screenshots/stock.png)
 
-**Value over time**
-![Value over time chart](screenshots/value-over-time.png)
+**Dark mode**
+![The dashboard in dark mode](screenshots/dark.png)
 
-**Holdings, with live prices and gain/loss for each one**
-![Holdings table](screenshots/holdings-table.png)
+**Starting out**
+![The start screen, with three banknotes to pick your starting cash from](screenshots/start.png)
 
-**Sold trades**
-![Sold trades table](screenshots/sold-trades.png)
+**On a phone**
+
+<img src="screenshots/phone.png" width="300" alt="The dashboard on a phone">
 
 ## Running it locally
 
@@ -70,7 +83,7 @@ Runs on `http://localhost:5173`, open that one in your browser.
 ```bash
 pip install -r requirements-dev.txt
 python -m pytest              # backend, from the main folder
-cd frontend && npm test       # market hours
+cd frontend && npm test       # market hours and gains
 ```
 
 The tests use fake prices, so they work offline. They also run on GitHub for every pull request.
@@ -86,8 +99,10 @@ tests/               backend tests
 frontend/src/
   App.jsx            loads the portfolio and ties everything together
   api.js             every request to the backend, plus the local backup
+  portfolio.js       turns holdings into positions, totals and gains
   marketHours.js     when the market is open, holidays included
-  components/        the forms, tables and charts
+  engraving.js       the maths behind the charts
+  components/        everything you see
 ```
 
 **Sessions.** Each browser gets a random ID on first load, saved in local storage. That ID goes with every request, and the backend only touches data tied to it. No accounts, but everyone's portfolio stays separate.
@@ -95,6 +110,8 @@ frontend/src/
 **Prices.** These come from Yahoo Finance's chart endpoint and get cached for a minute, so ten people holding Apple is one request instead of ten. If Yahoo doesn't answer, the dashboard keeps working with the last known price and says so. Trades never do that: no live price means no trade.
 
 **Backups.** The free hosting tier wipes the database every time the server sleeps or redeploys. So the browser keeps a copy of your portfolio, and quietly restores it when the server comes back empty.
+
+**Charts.** No chart library. The look comes from banknotes and old share certificates, where shading is done with engraved lines. The top line is the real data, and each line under it is a flatter copy, so they bunch up where the value drops. It's one SVG drawn by `Engraving.jsx`.
 
 **Gains.** Unrealized is stuff you still hold, it changes with the market. Realized is stuff you've sold, locked in at the price you sold at. Same way a real brokerage statement splits it.
 
@@ -104,29 +121,33 @@ Nothing here is real, no real money or trades. Some things are left out on purpo
 
 - No fees, no bid-ask spread, and orders go through instantly, even when the market is closed
 - USD listings only, mixing currencies would make the totals wrong
-- The value over time chart shows what the shares you hold *now* were worth back then, not your actual account history
+- The big chart shows what the shares you hold *now* were worth back then, not your actual account history. Same for the S&P 500 line, it starts at the same value and follows the index from there
+- Selling part of a position sells the oldest shares first, and the gain is worked out from what those cost
 - Dividends and stock splits aren't applied to your holdings
 - Yahoo's endpoints are unofficial, so they can change or be delayed
 
 ## API
 
-Everything except price and search needs an `X-Session-Id` header. Errors always look like `{"error": "message"}`.
+Everything except the quote and search routes needs an `X-Session-Id` header. Errors always look like `{"error": "message"}`.
 
 | Method | Route | What it does |
 |---|---|---|
-| GET | `/api/portfolio` | Everything the dashboard shows: cash, holdings with live prices, and sold trades |
-| GET | `/api/portfolio/history` | Value over time. `range` is `1D`, `1W`, `1M`, `3M`, `1Y` or `ALL`, `ticker` is optional |
+| GET | `/api/portfolio` | Everything the dashboard shows: cash, holdings with live prices, activity and the watchlist |
+| GET | `/api/portfolio/history` | Value over time next to the S&P 500. `range` is `1D`, `1W`, `1M`, `3M`, `1Y` or `ALL` |
+| GET | `/api/quote/<ticker>` | Price, day and 52 week range, volume and sector for one ticker |
+| GET | `/api/quote/<ticker>/history` | One ticker's price over time, takes the same `range` |
+| GET | `/api/search?q=` | Ticker suggestions |
 | GET | `/api/holdings` | Holdings without prices |
 | POST | `/api/holdings` | Buy. Takes `ticker`, `shares` and an optional `buy_price` |
-| POST | `/api/holdings/<id>/sell` | Sell `shares` at the current price, logs a realized gain |
+| POST | `/api/sell` | Sell `shares` of `ticker` at the current price, logs a realized gain |
 | GET | `/api/realized-gains` | Everything you've sold |
+| PUT | `/api/watchlist/<ticker>` | Watch a ticker, up to 30 |
+| DELETE | `/api/watchlist/<ticker>` | Stop watching it |
 | GET | `/api/account` | Cash balance and whether the account is set up |
 | POST | `/api/account/init` | Set up an account with a `starting_balance` |
 | POST | `/api/account/deposit` | Add `amount` to the cash balance |
 | POST | `/api/account/restore` | Load a backup, only works if the account is empty |
 | DELETE | `/api/reset` | Delete everything for this session |
-| GET | `/api/price/<ticker>` | Current price of one ticker |
-| GET | `/api/search?q=` | Ticker suggestions |
 
 ## Deploying it
 
@@ -136,4 +157,4 @@ Everything except price and search needs an `X-Session-Id` header. Errors always
 
 ## Built with
 
-React, Vite, Recharts, Flask, SQLite and curl_cffi. Hosted on Vercel and Render.
+React, Vite, Flask, SQLite and curl_cffi, set in Archivo. Hosted on Vercel and Render.

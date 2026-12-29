@@ -18,6 +18,7 @@ init_db()
 MAX_AMOUNT = 1_000_000_000_000  # keeps silly numbers like 1e300 out of the db
 TICKER_PATTERN = re.compile(r"[A-Z0-9^][A-Z0-9.\-=^]{0,19}")
 SHARE_DUST = 1e-8  # anything smaller than this is just float rounding, not a real share
+MAX_WATCHLIST = 30
 
 
 class ApiError(Exception):
@@ -129,6 +130,19 @@ GAINS_QUERY = (
     "SELECT id, ticker, shares, buy_price, sell_price, gain_loss, date "
     "FROM realized_gains WHERE session_id = ? ORDER BY date, id"
 )
+ACTIVITY_QUERY = "SELECT id, type, ticker, shares, price, amount, date FROM activity WHERE session_id = ? ORDER BY id"
+WATCHLIST_QUERY = "SELECT ticker FROM watchlist WHERE session_id = ? ORDER BY rowid"
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def log_activity(conn, session_id, type_, amount, ticker=None, shares=None, price=None):
+    conn.execute(
+        "INSERT INTO activity (session_id, type, ticker, shares, price, amount, date) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (session_id, type_, ticker, shares, price, amount, now()),
+    )
 
 
 @app.route("/")
@@ -136,10 +150,15 @@ def home():
     return "StockFolio backend is running!"
 
 
-@app.route("/api/price/<ticker>")
-def get_price(ticker):
+@app.route("/api/quote/<ticker>")
+def get_quote(ticker):
     quote = get_tradable_quote(clean_ticker(ticker))
-    return {"ticker": quote["ticker"], "price": quote["price"], "name": quote["name"]}
+    return {**quote, "sector": market.get_sector(quote["ticker"], quote["type"])}
+
+
+@app.route("/api/quote/<ticker>/history")
+def get_quote_history(ticker):
+    return build_history({clean_ticker(ticker): 1})
 
 
 @app.route("/api/search")
@@ -161,11 +180,11 @@ def get_account(session_id):
 def init_account(session_id):
     # picking a starting balance, only happens once per session or after a reset
     balance = round(positive_number(get_body().get("starting_balance"), "Starting balance"), 2)
-    create_account(session_id, balance)
+    create_account(session_id, balance, activity=[("deposit", None, None, None, balance, now())])
     return {"cash_balance": balance, "initialized": True}
 
 
-def create_account(session_id, balance, holdings=(), gains=()):
+def create_account(session_id, balance, holdings=(), gains=(), activity=(), watchlist=()):
     with transaction() as conn:
         created = conn.execute(
             "INSERT INTO account (session_id, cash_balance, initialized) VALUES (?, ?, 1) "
@@ -183,6 +202,14 @@ def create_account(session_id, balance, holdings=(), gains=()):
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
             [(session_id, *gain) for gain in gains],
         )
+        conn.executemany(
+            "INSERT INTO activity (session_id, type, ticker, shares, price, amount, date) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [(session_id, *entry) for entry in activity],
+        )
+        conn.executemany(
+            "INSERT OR IGNORE INTO watchlist (session_id, ticker) VALUES (?, ?)",
+            [(session_id, ticker) for ticker in watchlist],
+        )
 
 
 @app.route("/api/account/deposit", methods=["POST"])
@@ -193,6 +220,7 @@ def deposit_cash(session_id):
     with transaction() as conn:
         require_account(conn, session_id)
         balance = change_cash(conn, session_id, amount)
+        log_activity(conn, session_id, "deposit", amount)
     return {"cash_balance": balance}
 
 
@@ -223,7 +251,24 @@ def restore_account(session_id):
         gain_loss = round((sell_price - buy_price) * shares, 2)
         gains.append((clean_ticker(g.get("ticker")), shares, buy_price, sell_price, gain_loss, clean_date(g.get("date"))))
 
-    create_account(session_id, round(float(cash), 2), holdings, gains)
+    activity = []
+    for entry in list_of_objects(data, "activity"):
+        amount, when = positive_number(entry.get("amount"), "Amount"), clean_date(entry.get("date"))
+        if entry.get("type") == "deposit":
+            activity.append(("deposit", None, None, None, amount, when))
+        elif entry.get("type") == "buy":
+            shares = positive_number(entry.get("shares"), "Shares")
+            price = positive_number(entry.get("price"), "Price")
+            activity.append(("buy", clean_ticker(entry.get("ticker")), shares, price, amount, when))
+        else:
+            raise ApiError("Invalid activity")
+
+    watchlist = data.get("watchlist", [])
+    if not isinstance(watchlist, list) or len(watchlist) > MAX_WATCHLIST:
+        raise ApiError("Invalid watchlist")
+    watchlist = [clean_ticker(ticker) for ticker in watchlist]
+
+    create_account(session_id, round(float(cash), 2), holdings, gains, activity, watchlist)
     return {"message": "Portfolio restored"}, 201
 
 
@@ -279,28 +324,34 @@ def add_holding(session_id):
             "INSERT INTO holdings (session_id, ticker, shares, buy_price, date_added) VALUES (?, ?, ?, ?, ?)",
             (session_id, ticker, shares, buy_price, date.today().isoformat()),
         )
+        log_activity(conn, session_id, "buy", cost, ticker, shares, buy_price)
         balance = change_cash(conn, session_id, -cost)
     return {"message": "Holding added", "buy_price": buy_price, "cost": cost, "cash_balance": balance}, 201
 
 
-@app.route("/api/holdings/<int:holding_id>/sell", methods=["POST"])
+@app.route("/api/sell", methods=["POST"])
 @with_session
-def sell_holding(session_id, holding_id):
-    shares = positive_number(get_body().get("shares"), "Shares")
+def sell(session_id):
+    data = get_body()
+    ticker = clean_ticker(data.get("ticker"))
+    shares = positive_number(data.get("shares"), "Shares")
 
-    def find_holding(conn):
+    def find_lots(conn):
+        # buying the same stock twice makes two lots, a sale can use up more than one of them
         require_account(conn, session_id)
-        row = conn.execute(
-            "SELECT * FROM holdings WHERE id = ? AND session_id = ?", (holding_id, session_id)
-        ).fetchone()
-        if row is None:
-            raise ApiError("Holding not found", 404)
-        if shares > row["shares"] + SHARE_DUST:
-            raise ApiError(f"You only have {row['shares']:g} shares of {row['ticker']} to sell.")
-        return row
+        lots = conn.execute(
+            "SELECT id, shares, buy_price FROM holdings WHERE session_id = ? AND ticker = ? ORDER BY id",
+            (session_id, ticker),
+        ).fetchall()
+        owned = sum(lot["shares"] for lot in lots)
+        if not lots:
+            raise ApiError(f"You don't own any {ticker}.", 404)
+        if shares > owned + SHARE_DUST:
+            raise ApiError(f"You only have {round(owned, 8):g} shares of {ticker} to sell.")
+        return lots
 
     with transaction() as conn:
-        ticker = find_holding(conn)["ticker"]
+        find_lots(conn)
 
     # no price means no sale. this used to fall back to 0 and give the shares away for nothing
     try:
@@ -309,22 +360,49 @@ def sell_holding(session_id, holding_id):
         raise ApiError(f"Could not find a price for '{ticker}'", 404)
 
     with transaction() as conn:
-        holding = find_holding(conn)  # again, it couldve changed while the price was loading
-        remaining = holding["shares"] - shares
-        if remaining <= SHARE_DUST:
-            shares = holding["shares"]
-            conn.execute("DELETE FROM holdings WHERE id = ?", (holding_id,))
-        else:
-            conn.execute("UPDATE holdings SET shares = ? WHERE id = ?", (round(remaining, 8), holding_id))
+        left = shares
+        cost = 0
+        for lot in find_lots(conn):  # again, it couldve changed while the price was loading. oldest first
+            used = min(lot["shares"], left)
+            if lot["shares"] - used <= SHARE_DUST:
+                conn.execute("DELETE FROM holdings WHERE id = ?", (lot["id"],))
+            else:
+                conn.execute("UPDATE holdings SET shares = ? WHERE id = ?", (round(lot["shares"] - used, 8), lot["id"]))
+            cost += used * lot["buy_price"]
+            left -= used
+            if left <= SHARE_DUST:
+                break
 
-        gain_loss = round((price - holding["buy_price"]) * shares, 2)
+        proceeds = round(price * shares, 2)
+        gain_loss = round(price * shares - cost, 2)
         conn.execute(
             "INSERT INTO realized_gains (session_id, ticker, shares, buy_price, sell_price, gain_loss, date) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (session_id, ticker, shares, holding["buy_price"], price, gain_loss, datetime.now(timezone.utc).isoformat()),
+            (session_id, ticker, shares, cost / shares, price, gain_loss, now()),
         )
-        balance = change_cash(conn, session_id, round(price * shares, 2))
+        balance = change_cash(conn, session_id, proceeds)
     return {"message": "Sold", "sell_price": price, "gain_loss": gain_loss, "cash_balance": balance}
+
+
+@app.route("/api/watchlist/<ticker>", methods=["PUT"])
+@with_session
+def watch(session_id, ticker):
+    ticker = get_tradable_quote(clean_ticker(ticker))["ticker"]
+    with transaction() as conn:
+        require_account(conn, session_id)
+        if len(fetch_rows(conn, WATCHLIST_QUERY, session_id)) >= MAX_WATCHLIST:
+            raise ApiError(f"You can watch up to {MAX_WATCHLIST} at a time. Remove one first.")
+        conn.execute("INSERT OR IGNORE INTO watchlist (session_id, ticker) VALUES (?, ?)", (session_id, ticker))
+    return {"message": "Watching", "ticker": ticker}
+
+
+@app.route("/api/watchlist/<ticker>", methods=["DELETE"])
+@with_session
+def unwatch(session_id, ticker):
+    with transaction() as conn:
+        require_account(conn, session_id)
+        conn.execute("DELETE FROM watchlist WHERE session_id = ? AND ticker = ?", (session_id, clean_ticker(ticker)))
+    return {"message": "Removed"}
 
 
 @app.route("/api/realized-gains", methods=["GET"])
@@ -338,9 +416,22 @@ def get_realized_gains(session_id):
 @with_session
 def reset_data(session_id):
     with transaction() as conn:
-        for table in ("holdings", "realized_gains", "account"):
+        for table in ("holdings", "realized_gains", "activity", "watchlist", "account"):
             conn.execute(f"DELETE FROM {table} WHERE session_id = ?", (session_id,))
     return {"message": "All data reset"}
+
+
+def merge_activity(entries, gains):
+    # sells live in realized_gains, everything else in activity. this puts them in one timeline
+    sells = [
+        {
+            "id": f"sell-{g['id']}", "type": "sell", "ticker": g["ticker"], "shares": g["shares"], "price": g["sell_price"],
+            "amount": round(g["shares"] * g["sell_price"], 2), "gain_loss": g["gain_loss"], "date": g["date"],
+        }
+        for g in gains
+    ]
+    others = [{**e, "id": f"{e['type']}-{e['id']}"} for e in entries]
+    return sorted(others + sells, key=lambda entry: entry["date"])
 
 
 def add_live_numbers(holding, quote):
@@ -373,38 +464,43 @@ def get_portfolio(session_id):
         account = conn.execute("SELECT cash_balance FROM account WHERE session_id = ?", (session_id,)).fetchone()
         holdings = fetch_rows(conn, HOLDINGS_QUERY, session_id)
         gains = fetch_rows(conn, GAINS_QUERY, session_id)
+        activity = fetch_rows(conn, ACTIVITY_QUERY, session_id)
+        watched = [row["ticker"] for row in fetch_rows(conn, WATCHLIST_QUERY, session_id)]
 
-    quotes = market.get_quotes([h["ticker"] for h in holdings])
+    quotes = market.get_quotes([h["ticker"] for h in holdings] + watched)
     return {
         "initialized": account is not None,
         "cash_balance": account["cash_balance"] if account else 0,
         "portfolio": [add_live_numbers(h, quotes[h["ticker"]]) for h in holdings],
         "realized_gains": gains,
+        "activity": merge_activity(activity, gains),
+        "watchlist": [{"ticker": ticker, "quote": quotes[ticker]} for ticker in watched],
     }
+
+
+def build_history(shares_by_ticker):
+    range_key = request.args.get("range", "1M")
+    if range_key not in market.RANGE_MAP:
+        raise ApiError(f"Range must be one of {', '.join(market.RANGE_MAP)}")
+    if not shares_by_ticker:
+        return {"points": [], "sparklines": {}, "missing": []}
+
+    history = market.get_value_history(shares_by_ticker, range_key)
+    if not history["points"]:
+        raise market.MarketDataUnavailable(f"no history for {history['missing']}")
+    return history
 
 
 @app.route("/api/portfolio/history", methods=["GET"])
 @with_session
 def get_portfolio_history(session_id):
-    range_key = request.args.get("range", "1M")
-    if range_key not in market.RANGE_MAP:
-        raise ApiError(f"Range must be one of {', '.join(market.RANGE_MAP)}")
-    ticker_filter = request.args.get("ticker", "ALL")
-
     with transaction() as conn:
         holdings = fetch_rows(conn, HOLDINGS_QUERY, session_id)
 
     shares_by_ticker = {}
     for h in holdings:
-        if ticker_filter in ("ALL", h["ticker"]):
-            shares_by_ticker[h["ticker"]] = shares_by_ticker.get(h["ticker"], 0) + h["shares"]
-    if not shares_by_ticker:
-        return {"history": [], "missing": []}
-
-    history, missing = market.get_value_history(shares_by_ticker, range_key)
-    if not history:
-        raise market.MarketDataUnavailable(f"no history for {missing}")
-    return {"history": history, "missing": missing}
+        shares_by_ticker[h["ticker"]] = shares_by_ticker.get(h["ticker"], 0) + h["shares"]
+    return build_history(shares_by_ticker)
 
 
 if __name__ == "__main__":

@@ -27,6 +27,10 @@ TRADABLE_TYPES = {"EQUITY", "ETF", "MUTUALFUND", "CRYPTOCURRENCY"}
 # only companies have a sector, everything else gets grouped by what it is
 SECTOR_BY_TYPE = {"ETF": "ETF", "MUTUALFUND": "Mutual Fund", "CRYPTOCURRENCY": "Crypto"}
 
+# what the portfolio gets compared to. the index itself goes back further than any fund that tracks it
+BENCHMARK = "^GSPC"
+SPARKLINE_POINTS = 40
+
 # how far back to pull history and what interval to use
 RANGE_MAP = {
     "1D": {"range": "1d", "interval": "5m"},
@@ -144,6 +148,11 @@ def get_quote(ticker, allow_stale=False):
         "currency": meta.get("currency"),
         "type": meta.get("instrumentType"),
         "name": meta.get("longName") or meta.get("shortName") or ticker,
+        "day_high": meta.get("regularMarketDayHigh"),
+        "day_low": meta.get("regularMarketDayLow"),
+        "year_high": meta.get("fiftyTwoWeekHigh"),
+        "year_low": meta.get("fiftyTwoWeekLow"),
+        "volume": meta.get("regularMarketVolume"),
         "stale": False,
     }
     _quotes.set(ticker, result)
@@ -242,33 +251,64 @@ def _try_closes(ticker, range_key):
         return _histories.get((ticker, range_key), allow_expired=True)
 
 
-def get_value_history(shares_by_ticker, range_key):
-    """What this set of holdings was worth over time.
+def _thin_out(values, limit):
+    """Fewer evenly spaced values, always keeping the first and last."""
+    if len(values) <= limit:
+        return values
+    step = (len(values) - 1) / (limit - 1)
+    return [values[round(i * step)] for i in range(limit)]
 
-    Returns (points, tickers that had to be left out).
+
+def get_value_history(shares_by_ticker, range_key):
+    """What this set of holdings was worth over time, next to the same money in the S&P 500.
+
+    points      [{date, value, benchmark}], benchmark is None if the index doesnt go back that far
+    sparklines  {ticker: [prices]} for the little charts in the holdings list
+    missing     tickers that had to be left out
     """
     tickers = list(shares_by_ticker)
-    loaded = _pool.map(lambda t: _try_closes(t, range_key), tickers)
+    *loaded, benchmark = _pool.map(lambda t: _try_closes(t, range_key), [*tickers, BENCHMARK])
     series = dict(zip(tickers, loaded))
     missing = [t for t in tickers if not series[t]]
     series = {t: s for t, s in series.items() if s}
     if not series:
-        return [], missing
+        return {"points": [], "sparklines": {}, "missing": missing}
 
     # start where every ticker has a price, otherwise a newer stock looks like a sudden jump in value.
     # after that a gap just carries the last price forward, otherwise it looks like a crash
     start = max(min(s) for s in series.values())
+    benchmark = benchmark or {}
     labels = sorted(set().union(*series.values()))
+    benchmark_labels = sorted(benchmark)
+    benchmark_at = 0
     last = {}
+    last_benchmark = None
+    growth = None  # turns index points into dollars, so both lines start at the same value
     points = []
+    prices = {t: [] for t in series}
     for label in labels:
         for ticker, closes in series.items():
             if label in closes:
                 last[ticker] = closes[label]
-        if label >= start:
-            total = sum(last[t] * shares_by_ticker[t] for t in series)
-            points.append({"date": label, "value": round(total, 2)})
-    return points, missing
+        while benchmark_at < len(benchmark_labels) and benchmark_labels[benchmark_at] <= label:
+            last_benchmark = benchmark[benchmark_labels[benchmark_at]]
+            benchmark_at += 1
+        if label < start:
+            continue
+
+        value = sum(last[t] * shares_by_ticker[t] for t in series)
+        if not points and last_benchmark:
+            growth = value / last_benchmark
+        points.append({
+            "date": label,
+            "value": round(value, 2),
+            "benchmark": round(last_benchmark * growth, 2) if growth else None,
+        })
+        for ticker in series:
+            prices[ticker].append(last[ticker])
+
+    sparklines = {t: _thin_out(p, SPARKLINE_POINTS) for t, p in prices.items()}
+    return {"points": points, "sparklines": sparklines, "missing": missing}
 
 
 def clear_caches():

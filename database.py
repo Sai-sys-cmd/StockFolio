@@ -62,5 +62,29 @@ def init_db():
             )
         """)
 
+        # buys and deposits. sells already have their own table above, the two get merged for the activity list
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS activity (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                type TEXT NOT NULL,
+                ticker TEXT,
+                shares REAL,
+                price REAL,
+                amount REAL NOT NULL,
+                date TEXT NOT NULL
+            )
+        """)
+
+        # stocks someone is keeping an eye on without owning them
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS watchlist (
+                session_id TEXT NOT NULL,
+                ticker TEXT NOT NULL,
+                PRIMARY KEY (session_id, ticker)
+            )
+        """)
+
+        conn.execute("CREATE INDEX IF NOT EXISTS activity_session ON activity (session_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS holdings_session ON holdings (session_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS realized_gains_session ON realized_gains (session_id)")

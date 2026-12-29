@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import Logo from "./Logo.jsx";
+import Wave from "./Wave.jsx";
 
 export default function LoadingScreen({ error, onRetry }) {
   const [slow, setSlow] = useState(false);
@@ -8,19 +10,24 @@ export default function LoadingScreen({ error, onRetry }) {
     return () => clearTimeout(timer);
   }, []);
 
-  if (error) {
-    return (
-      <main className="loading-screen">
-        <p role="alert">{error}</p>
-        <button className="secondary-btn" onClick={onRetry}>Try Again</button>
-      </main>
-    );
-  }
-
   return (
-    <main className="loading-screen" role="status">
-      <p>Loading...</p>
-      {slow && <p className="hint">Waking up the server. It sleeps when nobody is using it, so this can take about a minute.</p>}
+    <main className="setup loading-screen">
+      <div className="wrap">
+        <Logo />
+        {error ? (
+          <>
+            <p className="lead" role="alert">{error}</p>
+            <button type="button" className="primary" onClick={onRetry}>Try again</button>
+          </>
+        ) : (
+          <p className="lead" role="status">
+            {slow
+              ? "Waking up the server. It sleeps when nobody is using it, so this can take about a minute."
+              : "Opening your portfolio"}
+          </p>
+        )}
+      </div>
+      <Wave height={200} />
     </main>
   );
 }
