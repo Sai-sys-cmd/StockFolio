@@ -38,6 +38,9 @@ export function getTotals(data, positions) {
   };
 }
 
+// always rounds down, so asking for $500 never costs $500.01
+export const sharesFor = (dollars, price) => Math.floor((dollars / price) * 1e6) / 1e6;
+
 export function downloadActivity(activity) {
   const rows = activity.map((e) => [e.date, e.type, e.ticker, e.shares, e.price, e.amount, e.gain_loss]);
   const csv = [["Date", "Type", "Ticker", "Shares", "Price", "Amount", "Realized gain"], ...rows]

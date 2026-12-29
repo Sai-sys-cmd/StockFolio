@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { getQuote } from "../api.js";
 import { formatChange, formatDollars, formatPrice, formatShares, plural } from "../format.js";
+import { sharesFor } from "../portfolio.js";
 import { useSubmit } from "../useSubmit.js";
 import TickerSearch from "./TickerSearch.jsx";
-
-// always rounds down, so asking for $500 never costs $500.01
-const sharesFor = (dollars, price) => Math.floor((dollars / price) * 1e6) / 1e6;
 
 export default function Ticket({ draft, positions, cash, onBuy, onSell, onAddMoney, onOpen }) {
   const [side, setSide] = useState(draft.side);
@@ -73,7 +71,7 @@ export default function Ticket({ draft, positions, cash, onBuy, onSell, onAddMon
   const name = selling ? position?.ticker : ticker;
 
   return (
-    <section className="ticket" aria-label="Buy or sell">
+    <section className="pane ticket" aria-label="Buy or sell">
       <div className="sides" role="group" aria-label="Buy or sell">
         <button type="button" aria-pressed={!selling} onClick={() => change("buy")}>Buy</button>
         <button type="button" aria-pressed={selling} onClick={() => change("sell")}>Sell</button>
@@ -141,7 +139,7 @@ export default function Ticket({ draft, positions, cash, onBuy, onSell, onAddMon
             <>
               <label className="check">
                 <input type="checkbox" checked={paid !== null} onChange={(e) => setPaid(e.target.checked ? "" : null)} />
-                I already bought this at another price
+                I paid a different price
               </label>
               {paid !== null && (
                 <label className="field-label">
@@ -152,7 +150,7 @@ export default function Ticket({ draft, positions, cash, onBuy, onSell, onAddMon
             </>
           )}
 
-          <div className="stub">
+          <div className="summary">
             <dl>
               <div>
                 <dt>{selling ? "You get" : "Total"}</dt>
@@ -177,7 +175,7 @@ export default function Ticket({ draft, positions, cash, onBuy, onSell, onAddMon
             )}
             {tooMany && <p className="error">You only have {plural(position.shares, "share")}.</p>}
             {error && <p className="error" role="alert">{error}</p>}
-            <button type="submit" className="primary" disabled={busy || !ready}>
+            <button type="submit" className={selling ? "primary sell" : "primary buy"} disabled={busy || !ready}>
               {busy ? (selling ? "Selling" : "Buying") : `${selling ? "Sell" : "Buy"} ${name || ""}`}
             </button>
           </div>

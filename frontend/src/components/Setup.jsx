@@ -1,15 +1,10 @@
 import { useState } from "react";
 import { formatDollars, formatWholeDollars } from "../format.js";
 import { useSubmit } from "../useSubmit.js";
+import Backdrop from "./Backdrop.jsx";
 import Logo from "./Logo.jsx";
-import Rosette from "./Rosette.jsx";
-import Wave from "./Wave.jsx";
 
-const NOTES = [
-  { value: 1000, petals: 5 },
-  { value: 10000, petals: 8 },
-  { value: 100000, petals: 13 },
-];
+const AMOUNTS = [1000, 10000, 100000];
 
 export default function Setup({ onStart, onSample }) {
   const [balance, setBalance] = useState("10000");
@@ -27,16 +22,15 @@ export default function Setup({ onStart, onSample }) {
         </p>
 
         <form onSubmit={start.submit}>
-          <fieldset className="notes">
+          <fieldset className="amounts">
             <legend>How much do you want to start with?</legend>
-            {NOTES.map(({ value, petals }) => (
-              <label key={value} className="note">
+            {AMOUNTS.map((value) => (
+              <label key={value}>
                 <input
-                  type="radio" name="note" className="visually-hidden"
+                  type="radio" name="amount" className="visually-hidden"
                   checked={balance === String(value)} onChange={() => setBalance(String(value))}
                 />
-                <Rosette petals={petals} />
-                <span>{formatWholeDollars(value)}</span>
+                {formatWholeDollars(value)}
               </label>
             ))}
           </fieldset>
@@ -48,7 +42,7 @@ export default function Setup({ onStart, onSample }) {
                 value={balance} onChange={(e) => setBalance(e.target.value)}
               />
             </label>
-            <button type="submit" className="primary" disabled={start.busy}>
+            <button type="submit" className="primary buy" disabled={start.busy}>
               {start.busy ? "Setting up" : `Start with ${amount > 0 ? (amount % 1 ? formatDollars : formatWholeDollars)(amount) : "nothing"}`}
             </button>
             <button type="button" className="secondary" onClick={sample.submit} disabled={sample.busy}>
@@ -59,7 +53,7 @@ export default function Setup({ onStart, onSample }) {
         </form>
         <p className="caption">No sign-up. This browser remembers your portfolio.</p>
       </div>
-      <Wave height={140} />
+      <Backdrop height={240} />
     </main>
   );
 }

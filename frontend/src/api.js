@@ -112,6 +112,32 @@ export async function getHistory(ticker, range) {
 }
 export const getQuote = (ticker) => request(`/api/quote/${encodeURIComponent(ticker)}`);
 export const searchTickers = (q) => request(`/api/search?${new URLSearchParams({ q })}`);
+
+// for commands, where theres no list to pick from. a wrong name gets a suggestion instead of a guess,
+// nobody wants to find out they bought the wrong company
+export async function getQuoteOrSuggest(ticker) {
+  try {
+    return await getQuote(ticker);
+  } catch (err) {
+    if (err.status !== 404) throw err;
+    const [match] = (await searchTickers(ticker)).results;
+    throw new ApiError(match ? `Nothing called ${ticker}. Did you mean ${match.ticker} (${match.name})?` : `Nothing called ${ticker}.`, 404);
+  }
+}
+
+// just looking is harmless, so a name like "apple" or "coca cola" is fine here
+export async function findTicker(query) {
+  if (!query.includes(" ")) {
+    const quote = await getQuote(query).catch((err) => {
+      if (err.status !== 404) throw err;
+    });
+    if (quote) return quote.ticker ?? query.toUpperCase();
+  }
+  const [match] = (await searchTickers(query)).results;
+  if (!match) throw new ApiError(`Nothing found for "${query}".`, 404);
+  return match.ticker;
+}
+
 export const startAccount = (starting_balance) =>
   request("/api/account/init", { method: "POST", body: { starting_balance } });
 export const deposit = (amount) => request("/api/account/deposit", { method: "POST", body: { amount } });
