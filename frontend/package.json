@@ -11,7 +11,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@fontsource-variable/archivo": "^6.0.1",
+    "@fontsource-variable/martian-mono": "^6.0.2",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },

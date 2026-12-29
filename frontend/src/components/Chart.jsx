@@ -1,15 +1,15 @@
 import { useMemo, useState } from "react";
-import { resample } from "../engraving.js";
-import { formatDollars, formatPrice, formatWholeDollars } from "../format.js";
+import { formatDollars, formatPrice, formatWholeDollars, signClass } from "../format.js";
+import { resample } from "../plot.js";
 import { niceTicks, pickTicks, RANGES } from "../ranges.js";
 import { useWidth } from "../useWidth.js";
-import Engraving from "./Engraving.jsx";
+import Plot from "./Plot.jsx";
 
 const AXIS_HEIGHT = 28;
-const GUTTER = 62;
+const GUTTER = 72;
 
-// leaves room under the lowest point so theres always some engraving to see
-const FLOOR = 0.18;
+// leaves room under the lowest point so there are always some dots to see
+const FLOOR = 0.16;
 const CEILING = 0.94;
 
 export default function Chart({ points, range, name, compare = false, height = 320 }) {
@@ -53,10 +53,12 @@ export default function Chart({ points, range, name, compare = false, height = 3
   };
 
   const described = point || points[last];
+  const ticks = niceTicks(low, high, height > 250 ? 4 : 3);
+  const trend = signClass(points[last].value - points[0].value);
 
   return (
     <div
-      ref={box} className="chart" style={{ height }}
+      ref={box} className={`chart ${trend}`} style={{ height }}
       role="slider" tabIndex={0} aria-label={`${name}, use the arrow keys to move through time`}
       aria-valuemin={0} aria-valuemax={last} aria-valuenow={active ?? last}
       aria-valuetext={`${labels.full(described.date)}, ${formatDollars(described.value)}`}
@@ -65,9 +67,10 @@ export default function Chart({ points, range, name, compare = false, height = 3
     >
       {width > 0 && (
         <svg width={width} height={height} aria-hidden="true">
-          <Engraving shape={shape} overlay={overlay} width={plotWidth} height={plotHeight} />
+          {ticks.map((v) => <line key={v} className="gridline" x2={plotWidth} y1={yOf(v)} y2={yOf(v)} />)}
+          <Plot shape={shape} overlay={overlay} width={plotWidth} height={plotHeight} />
           <g className="chart-labels">
-            {niceTicks(low, high, height > 250 ? 4 : 3).map((v) => (
+            {ticks.map((v) => (
               <text key={v} x={width} y={yOf(v)} dy="0.35em" textAnchor="end">
                 {high < 100 ? formatPrice(v) : formatWholeDollars(v)}
               </text>
@@ -80,9 +83,9 @@ export default function Chart({ points, range, name, compare = false, height = 3
           </g>
           {point && (
             <g>
-              <line x1={xOf(active)} x2={xOf(active)} y1="0" y2={plotHeight} stroke="var(--field-ink)" />
-              {canCompare && <circle cx={xOf(active)} cy={yOf(point.benchmark)} r="5" fill="var(--field-compare)" />}
-              <circle cx={xOf(active)} cy={yOf(point.value)} r="6" fill="var(--field-ink)" stroke="var(--field)" strokeWidth="2" />
+              <line x1={xOf(active)} x2={xOf(active)} y1="0" y2={plotHeight} stroke="var(--dim)" />
+              {canCompare && <circle cx={xOf(active)} cy={yOf(point.benchmark)} r="4" fill="var(--index)" />}
+              <circle cx={xOf(active)} cy={yOf(point.value)} r="5" fill="currentColor" stroke="var(--bg)" strokeWidth="2" />
             </g>
           )}
         </svg>
@@ -91,7 +94,7 @@ export default function Chart({ points, range, name, compare = false, height = 3
         <div className={xOf(active) > plotWidth / 2 ? "chart-tip left" : "chart-tip"} style={{ left: xOf(active) }}>
           <span>{labels.full(point.date)}</span>
           <strong>{formatDollars(point.value)}</strong>
-          {canCompare && <span>S&amp;P 500 {formatDollars(point.benchmark)}</span>}
+          {canCompare && <span className="index">S&amp;P 500 {formatDollars(point.benchmark)}</span>}
         </div>
       )}
     </div>

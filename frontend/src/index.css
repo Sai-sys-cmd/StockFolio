@@ -1,46 +1,18 @@
-/* two inks on every surface: marigold paper with indigo ink, or the other way round in dark mode */
+/* black screen, white text. colour only ever means something: green is up, red is down, blue is the index */
 :root {
-  color-scheme: light dark;
-
-  --field: light-dark(#ffbf2b, #211c5a);
-  --field-ink: light-dark(#211c5a, #ffbf2b);
-  --field-compare: light-dark(#b0124c, #7fe3ea);
-  --field-line: light-dark(rgb(33 28 90 / 0.28), rgb(255 191 43 / 0.3));
-
-  --page: light-dark(#ffffff, #14113b);
-  --ink: light-dark(#211c5a, #f0eeff);
-  --muted: light-dark(#625d8c, #aaa5d8);
-  --line: light-dark(#dedcec, #35306f);
-  --tint: light-dark(#f3f2fa, #1e1a50);
-  --gain: light-dark(#0b7547, #62d9a4);
-  --loss: light-dark(#bd2c28, #ff968c);
-
-  /* the ticket is dark in both themes, so these dont change */
-  --ticket: light-dark(#211c5a, #2d2776);
-  --ticket-ink: #ffffff;
-  --ticket-muted: #c0bbea;
-  --ticket-line: #524c92;
-  --marigold: #ffbf2b;
-  --indigo: #211c5a;
-
-  --sector-1: light-dark(#211c5a, #8c84ea);
-  --sector-2: #ffbf2b;
-  --sector-3: light-dark(#17808c, #45b8c4);
-  --sector-4: #e8674a;
-  --sector-5: light-dark(#8c3f87, #c878c2);
-  --sector-6: #7aaee0;
-  --sector-7: light-dark(#5d7a2c, #9cbc62);
-  --sector-8: light-dark(#a06a3c, #cf9a6a);
-
-  --gutter: clamp(16px, 4vw, 48px);
-}
-
-[data-theme="light"] {
-  color-scheme: light;
-}
-
-[data-theme="dark"] {
   color-scheme: dark;
+
+  --bg: #000000;
+  --raised: #141414;
+  --line: #2c2c2c;
+  --edge: #4a4a4a;
+  --ink: #f4f4f4;
+  --dim: #9b9b9b;
+  --gain: #35e07f;
+  --loss: #ff665c;
+  --index: #6fb7ff;
+
+  --pad: 20px;
 }
 
 * {
@@ -49,10 +21,10 @@
 
 body {
   margin: 0;
-  background: var(--page);
+  background: var(--bg);
   color: var(--ink);
-  font: 400 1rem/1.45 "Archivo Variable", system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
+  font: 400 0.8125rem/1.55 "Martian Mono Variable", ui-monospace, Menlo, monospace;
+  font-stretch: 87.5%;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -76,30 +48,22 @@ fieldset {
   min-width: 0;
 }
 
-/* one typeface, two widths: wide for names and big numbers, normal for reading */
 h1,
-h2,
-.logo,
-.note span {
-  font-stretch: 125%;
-  font-weight: 700;
-  line-height: 1.1;
-}
-
 h2 {
-  font-size: 1.25rem;
+  font-size: inherit;
+  font-weight: 700;
 }
 
 small {
-  display: block;
-  color: var(--muted);
-  font-size: 0.8125rem;
+  color: var(--dim);
+  font-size: inherit;
 }
 
 button,
 input,
 select {
   font: inherit;
+  font-stretch: inherit;
   color: inherit;
 }
 
@@ -112,18 +76,11 @@ button {
 
 button:disabled {
   cursor: default;
-  opacity: 0.5;
 }
 
 :focus-visible {
-  outline: 3px solid currentColor;
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
-}
-
-.wrap {
-  max-width: 1280px;
-  margin-inline: auto;
-  padding-inline: var(--gutter);
 }
 
 .visually-hidden {
@@ -139,55 +96,76 @@ button:disabled {
   color: var(--gain);
 }
 
-.loss {
+.loss,
+.error {
   color: var(--loss);
+}
+
+.index {
+  color: var(--index);
+}
+
+.dim,
+.empty,
+.caption {
+  color: var(--dim);
 }
 
 .number {
   text-align: right;
-}
-
-.error {
-  color: var(--loss);
-  font-size: 0.875rem;
+  white-space: nowrap;
 }
 
 .empty {
-  color: var(--muted);
-  max-width: 46ch;
+  max-width: 80ch;
 }
 
 /* buttons */
 .primary,
 .secondary,
 .danger {
-  padding: 12px 20px;
-  border-radius: 6px;
-  font-weight: 650;
+  height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--edge);
+  font-weight: 600;
 }
 
 .primary {
+  border-color: var(--ink);
   background: var(--ink);
-  color: var(--page);
+  color: var(--bg);
 }
 
-.secondary {
-  box-shadow: inset 0 0 0 1.5px currentColor;
+.primary.buy {
+  border-color: var(--gain);
+  background: var(--gain);
 }
 
+.primary.sell,
 .danger {
+  border-color: var(--loss);
   background: var(--loss);
-  color: var(--page);
+  color: var(--bg);
+}
+
+.primary:disabled {
+  border-color: var(--line);
+  background: var(--raised);
+  color: var(--dim);
+}
+
+.secondary:hover {
+  border-color: var(--ink);
 }
 
 .text-button {
   text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-thickness: 1px;
+  text-decoration-color: var(--edge);
+  text-underline-offset: 4px;
 }
 
 .text-button:hover {
-  text-decoration-thickness: 2px;
+  text-decoration-color: currentColor;
 }
 
 .actions {
@@ -201,23 +179,29 @@ button:disabled {
 .search {
   display: grid;
   gap: 6px;
-  font-size: 0.875rem;
+  color: var(--dim);
 }
 
 input:is([type="text"], [type="number"]),
 select {
   width: 100%;
-  height: 48px;
-  padding: 0 14px;
-  border: 1.5px solid currentColor;
-  border-radius: 6px;
-  background: transparent;
-  font-size: 1rem;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+input:is([type="text"], [type="number"]):focus-visible,
+select:focus-visible {
+  border-color: var(--ink);
+  outline: 1px solid var(--ink);
+  outline-offset: 0;
 }
 
 input::placeholder {
-  color: currentColor;
-  opacity: 0.6;
+  color: #7d7d7d;
 }
 
 input[type="number"] {
@@ -226,4 +210,34 @@ input[type="number"] {
 
 input[type="number"]::-webkit-inner-spin-button {
   display: none;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+input[type="checkbox"] {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  appearance: none;
+  border: 1px solid currentColor;
+}
+
+/* an x made of two lines, same as [x] in a text file */
+input[type="checkbox"]:checked {
+  background:
+    linear-gradient(45deg, transparent 44%, currentColor 44% 56%, transparent 56%),
+    linear-gradient(-45deg, transparent 44%, currentColor 44% 56%, transparent 56%);
+}
+
+/* a phone zooms the whole page in when you tap a field with text smaller than this */
+@media (max-width: 640px) {
+  input:is([type="text"], [type="number"]),
+  select {
+    font-size: 1rem;
+  }
 }

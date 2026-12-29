@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { getQuote } from "../api.js";
-import { formatChange, formatDollars, formatPercent, formatPrice, formatVolume, plural } from "../format.js";
+import { formatChange, formatDollars, formatPercent, formatPrice, formatVolume, plural, signClass } from "../format.js";
 import { useHistory } from "../useHistory.js";
 import { useSubmit } from "../useSubmit.js";
+import Backdrop from "./Backdrop.jsx";
 import Chart, { RangePicker } from "./Chart.jsx";
 import Dialog from "./Dialog.jsx";
 import HistoryCaption from "./HistoryCaption.jsx";
-import Wave from "./Wave.jsx";
 
 function PriceRange({ label, low, high, price }) {
   if (!low || !high || high <= low) return null;
@@ -50,7 +50,7 @@ export default function StockDialog({ ticker, position, watched, onWatch, onTrad
         <h2>{quote ? formatPrice(quote.price) : error ? "No price" : "Getting the price"}</h2>
         {error && <p role="alert">{error}</p>}
         {quote && (
-          <p>
+          <p className={signClass(change)}>
             {formatChange(change)} ({formatPercent((change / quote.previous_close) * 100)}) on the last trading day
           </p>
         )}
@@ -61,7 +61,7 @@ export default function StockDialog({ ticker, position, watched, onWatch, onTrad
             <HistoryCaption points={history.points} range={history.range} subject={`Holding ${ticker}`} compare />
           </div>
         ) : (
-          <div className="history"><Wave height={230} /></div>
+          <div className="history"><Backdrop height={230} /></div>
         )}
         {history.error && !error && <p className="caption" role="alert">The chart couldn&apos;t load. {history.error}</p>}
       </div>
@@ -82,7 +82,7 @@ export default function StockDialog({ ticker, position, watched, onWatch, onTrad
         )}
         {watch.error && <p className="error" role="alert">{watch.error}</p>}
         <div className="actions">
-          <button type="button" className="primary" onClick={() => onTrade("buy", ticker)}>Buy {ticker}</button>
+          <button type="button" className="primary buy" onClick={() => onTrade("buy", ticker)}>Buy {ticker}</button>
           {position && <button type="button" className="secondary" onClick={() => onTrade("sell", ticker)}>Sell</button>}
           <button type="button" className="secondary" onClick={watch.submit} disabled={watch.busy}>
             {watched ? "Stop watching" : "Watch"}

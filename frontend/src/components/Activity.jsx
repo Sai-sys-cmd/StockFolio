@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { formatChange, formatDay, formatDollars, formatPrice, formatShares, signClass } from "../format.js";
+import { formatChange, formatDay, formatPrice, formatShares, plainDollars, signClass } from "../format.js";
 
-const SHOWN = 6;
+const SHOWN = 8;
 
 const describe = (e) =>
   e.type === "deposit"
@@ -10,24 +10,23 @@ const describe = (e) =>
 
 export default function Activity({ entries }) {
   const [showAll, setShowAll] = useState(false);
-  if (entries.length === 0) return null;
-
   const newest = [...entries].reverse();
+
   return (
-    <section>
+    <section className="pane">
       <h2>Activity</h2>
+      {entries.length === 0 && <p className="empty">Everything you buy, sell and add gets logged here.</p>}
       <ul className="activity">
         {(showAll ? newest : newest.slice(0, SHOWN)).map((e) => (
           <li key={e.id}>
-            <span>{describe(e)}<small>{formatDay(e.date)}</small></span>
-            <span className="number">
-              {formatChange(e.type === "buy" ? -e.amount : e.amount)}
+            <time dateTime={e.date}>{formatDay(e.date)}</time>
+            <span>
+              {describe(e)}
               {e.type === "sell" && (
-                <small className={signClass(e.gain_loss)}>
-                  {e.gain_loss < 0 ? "loss" : "gain"} of {formatDollars(Math.abs(e.gain_loss))}
-                </small>
+                <small className={signClass(e.gain_loss)}> {e.gain_loss < 0 ? "loss" : "gain"} of {plainDollars(e.gain_loss)}</small>
               )}
             </span>
+            <span className="number">{formatChange(e.type === "buy" ? -e.amount : e.amount)}</span>
           </li>
         ))}
       </ul>

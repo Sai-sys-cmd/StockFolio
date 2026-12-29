@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
+import Backdrop from "./Backdrop.jsx";
 import Logo from "./Logo.jsx";
-import Wave from "./Wave.jsx";
 
 export default function LoadingScreen({ error, onRetry }) {
   const [slow, setSlow] = useState(false);
@@ -20,14 +20,14 @@ export default function LoadingScreen({ error, onRetry }) {
             <button type="button" className="primary" onClick={onRetry}>Try again</button>
           </>
         ) : (
-          <p className="lead" role="status">
+          <p className="lead cursor" role="status">
             {slow
               ? "Waking up the server. It sleeps when nobody is using it, so this can take about a minute."
               : "Opening your portfolio"}
           </p>
         )}
       </div>
-      <Wave height={200} />
+      <Backdrop height={240} />
     </main>
   );
 }
