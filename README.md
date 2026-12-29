@@ -12,13 +12,32 @@ Real prices, pretend money. Start with some fake cash, buy and sell stocks, fund
 
 **Live demo:** [stockfolio-tracker.vercel.app](https://stockfolio-tracker.vercel.app/) *(The first load can take about a minute, the free backend goes to sleep when nobody is using it. Hit "Look around with a sample portfolio" if you just want to see it working.)*
 
-![The dashboard, with the account value, its chart against the S&P 500, holdings and the order ticket](screenshots/dashboard.png)
+![The dashboard: account value and its chart against the S&P 500, holdings, the order form and a command line](screenshots/dashboard.png)
 
 ## What it does
 
+**A command line**
+
+Press `/` anywhere and type. It tells you what Enter is about to do before you press it.
+
+| Type | What happens |
+|---|---|
+| `aapl` or `coca cola` | Look up a stock, by ticker or name |
+| `buy 5 aapl` | Buy shares at the current price |
+| `buy $500 nvda` | Buy however many shares that gets you |
+| `sell 2 aapl`, `sell all aapl` | Sell some, or everything |
+| `watch tsla`, `unwatch tsla` | Change your watchlist |
+| `add 1000` | Add money |
+| `1d` `1w` `1m` `3m` `1y` `all` | Change the chart |
+| `export` | Download your activity as a CSV |
+| `reset` | Start over, it asks first |
+| `help` | See all of this in the app |
+
+Everything has a button too, so you never have to use it.
+
 **Trading**
 - Buy and sell US stocks, ETFs, mutual funds and crypto at current prices
-- Order in shares or in dollars, so "$500 of Nvidia" works
+- Order in shares or in dollars
 - Search by name, you don't need to know Apple is AAPL
 - Already own something? Put in the price you paid and track it from there
 
@@ -26,7 +45,7 @@ Real prices, pretend money. Start with some fake cash, buy and sell stocks, fund
 - Your holdings charted from one day to all time, with the S&P 500 drawn on top so you know if you'd have been better off in an index fund
 - Unrealized and realized gains kept separate
 - Where your money is, split by sector, with cash included
-- A log of everything you've bought, sold and added, which downloads as a CSV
+- A log of everything you've bought, sold and added
 
 **Looking around**
 - A page for any stock with its chart, day range, 52 week range and volume, whether you own it or not
@@ -35,7 +54,7 @@ Real prices, pretend money. Start with some fake cash, buy and sell stocks, fund
 
 **The rest**
 - Prices refresh every minute while there's something trading
-- Light and dark, works on phones, and the charts work from the keyboard
+- Works on phones, and the charts work from the keyboard
 - No login, each browser gets its own portfolio
 
 ## Screenshots
@@ -43,11 +62,11 @@ Real prices, pretend money. Start with some fake cash, buy and sell stocks, fund
 **Any stock, up close**
 ![Apple's price, its year against the S&P 500, day and 52 week ranges, and buy, sell and watch buttons](screenshots/stock.png)
 
-**Dark mode**
-![The dashboard in dark mode](screenshots/dark.png)
+**Every command**
+![The list of commands](screenshots/commands.png)
 
 **Starting out**
-![The start screen, with three banknotes to pick your starting cash from](screenshots/start.png)
+![The start screen, with three amounts of starting cash to pick from](screenshots/start.png)
 
 **On a phone**
 
@@ -83,7 +102,7 @@ Runs on `http://localhost:5173`, open that one in your browser.
 ```bash
 pip install -r requirements-dev.txt
 python -m pytest              # backend, from the main folder
-cd frontend && npm test       # market hours and gains
+cd frontend && npm test       # commands, gains and market hours
 ```
 
 The tests use fake prices, so they work offline. They also run on GitHub for every pull request.
@@ -101,7 +120,8 @@ frontend/src/
   api.js             every request to the backend, plus the local backup
   portfolio.js       turns holdings into positions, totals and gains
   marketHours.js     when the market is open, holidays included
-  engraving.js       the maths behind the charts
+  commands.js        turns what you type into something to run
+  plot.js            the maths behind the charts
   components/        everything you see
 ```
 
@@ -111,7 +131,9 @@ frontend/src/
 
 **Backups.** The free hosting tier wipes the database every time the server sleeps or redeploys. So the browser keeps a copy of your portfolio, and quietly restores it when the server comes back empty.
 
-**Charts.** No chart library. The look comes from banknotes and old share certificates, where shading is done with engraved lines. The top line is the real data, and each line under it is a flatter copy, so they bunch up where the value drops. It's one SVG drawn by `Engraving.jsx`.
+**Commands.** `commands.js` only reads what you typed and says what it means, it never touches your account. Anything it isn't sure about comes back as "unclear", so a typo can't turn into a trade. If you type a company name where it needs a ticker, it suggests one instead of guessing.
+
+**Charts.** No chart library, it's one SVG drawn by `Plot.jsx`. The dots under the line are like the lights on an old exchange ticker board, same as the logo. Colour always means something here: green is up, red is down, blue is the S&P 500.
 
 **Gains.** Unrealized is stuff you still hold, it changes with the market. Realized is stuff you've sold, locked in at the price you sold at. Same way a real brokerage statement splits it.
 
@@ -157,4 +179,4 @@ Everything except the quote and search routes needs an `X-Session-Id` header. Er
 
 ## Built with
 
-React, Vite, Flask, SQLite and curl_cffi, set in Archivo. Hosted on Vercel and Render.
+React, Vite, Flask, SQLite and curl_cffi, set in Martian Mono. Hosted on Vercel and Render.
