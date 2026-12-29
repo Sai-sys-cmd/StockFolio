@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  # the other tests use fake prices, so this is the early warning if yahoo changes or blocks something.
+  # it doesnt fail the build, since yahoo having a bad day isnt a bug in the code
+  live-prices:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: |
+          python - <<'PY'
+          import market
+          quotes = market.get_quotes(["AAPL", "SPY", "BTC-USD"])
+          for ticker, quote in quotes.items():
+              print(ticker, quote)
+          history = market.get_value_history({"AAPL": 1, "SPY": 1}, "1M")
+          print(len(history["points"]), "history points, missing:", history["missing"])
+          assert all(quotes.values()) and quotes["AAPL"]["sector"] == "Technology"
+          assert history["points"][-1]["benchmark"] and not history["missing"]
+          PY
