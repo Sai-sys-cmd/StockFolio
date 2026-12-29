@@ -1,13 +1,17 @@
-// small chart icon so the logo isnt just plain text
+// an s made of three parallel lines, cut the same way as the engraving on a banknote.
+// the tab icon in public/favicon.svg is the same shape with two thicker lines, three turn to mush that small
 export default function Logo() {
   return (
-    <>
-      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <rect x="3" y="12" width="4" height="9" rx="1" fill="#4C6EF5" />
-        <rect x="10" y="7" width="4" height="14" rx="1" fill="#5C8374" />
-        <rect x="17" y="3" width="4" height="18" rx="1" fill="#D9A441" />
+    <span className="logo">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="7" fill="var(--field-ink)" />
+        <g fill="none" stroke="var(--field)" strokeWidth="1.65">
+          <path d="M18.3 11.1A2.3 2.3 0 1 0 16 13.4A7.5 7.5 0 1 1 8.5 20.9" />
+          <path d="M20.9 11.1A4.9 4.9 0 1 0 16 16A4.9 4.9 0 1 1 11.1 20.9" />
+          <path d="M23.5 11.1A7.5 7.5 0 1 0 16 18.6A2.3 2.3 0 1 1 13.7 20.9" />
+        </g>
       </svg>
-      <h1>StockFolio</h1>
-    </>
+      StockFolio
+    </span>
   );
 }

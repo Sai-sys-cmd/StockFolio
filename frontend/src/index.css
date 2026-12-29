@@ -1,5 +1,45 @@
-/* page basics. this used to be vites starter css, which turned headings black for anyone on light mode */
+/* two inks on every surface: marigold paper with indigo ink, or the other way round in dark mode */
 :root {
+  color-scheme: light dark;
+
+  --field: light-dark(#ffbf2b, #211c5a);
+  --field-ink: light-dark(#211c5a, #ffbf2b);
+  --field-compare: light-dark(#b0124c, #7fe3ea);
+  --field-line: light-dark(rgb(33 28 90 / 0.28), rgb(255 191 43 / 0.3));
+
+  --page: light-dark(#ffffff, #14113b);
+  --ink: light-dark(#211c5a, #f0eeff);
+  --muted: light-dark(#625d8c, #aaa5d8);
+  --line: light-dark(#dedcec, #35306f);
+  --tint: light-dark(#f3f2fa, #1e1a50);
+  --gain: light-dark(#0b7547, #62d9a4);
+  --loss: light-dark(#bd2c28, #ff968c);
+
+  /* the ticket is dark in both themes, so these dont change */
+  --ticket: light-dark(#211c5a, #2d2776);
+  --ticket-ink: #ffffff;
+  --ticket-muted: #c0bbea;
+  --ticket-line: #524c92;
+  --marigold: #ffbf2b;
+  --indigo: #211c5a;
+
+  --sector-1: light-dark(#211c5a, #8c84ea);
+  --sector-2: #ffbf2b;
+  --sector-3: light-dark(#17808c, #45b8c4);
+  --sector-4: #e8674a;
+  --sector-5: light-dark(#8c3f87, #c878c2);
+  --sector-6: #7aaee0;
+  --sector-7: light-dark(#5d7a2c, #9cbc62);
+  --sector-8: light-dark(#a06a3c, #cf9a6a);
+
+  --gutter: clamp(16px, 4vw, 48px);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
   color-scheme: dark;
 }
 
@@ -9,29 +49,181 @@
 
 body {
   margin: 0;
-  background: #0f1117;
-  color: #e5e7eb;
-  font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  letter-spacing: 0.18px;
+  background: var(--page);
+  color: var(--ink);
+  font: 400 1rem/1.45 "Archivo Variable", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
 }
 
-p {
+h1,
+h2,
+p,
+dl,
+dd,
+ul,
+fieldset {
   margin: 0;
+  padding: 0;
+}
+
+ul {
+  list-style: none;
+}
+
+fieldset {
+  border: 0;
+  min-width: 0;
+}
+
+/* one typeface, two widths: wide for names and big numbers, normal for reading */
+h1,
+h2,
+.logo,
+.note span {
+  font-stretch: 125%;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+h2 {
+  font-size: 1.25rem;
+}
+
+small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8125rem;
 }
 
 button,
 input,
 select {
-  font-family: inherit;
+  font: inherit;
+  color: inherit;
 }
 
 button {
   cursor: pointer;
+  border: 0;
+  background: none;
+  padding: 0;
 }
 
 button:disabled {
-  opacity: 0.55;
   cursor: default;
+  opacity: 0.5;
+}
+
+:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+.wrap {
+  max-width: 1280px;
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.gain {
+  color: var(--gain);
+}
+
+.loss {
+  color: var(--loss);
+}
+
+.number {
+  text-align: right;
+}
+
+.error {
+  color: var(--loss);
+  font-size: 0.875rem;
+}
+
+.empty {
+  color: var(--muted);
+  max-width: 46ch;
+}
+
+/* buttons */
+.primary,
+.secondary,
+.danger {
+  padding: 12px 20px;
+  border-radius: 6px;
+  font-weight: 650;
+}
+
+.primary {
+  background: var(--ink);
+  color: var(--page);
+}
+
+.secondary {
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+
+.danger {
+  background: var(--loss);
+  color: var(--page);
+}
+
+.text-button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+
+.text-button:hover {
+  text-decoration-thickness: 2px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* forms */
+.field-label,
+.search {
+  display: grid;
+  gap: 6px;
+  font-size: 0.875rem;
+}
+
+input:is([type="text"], [type="number"]),
+select {
+  width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  border: 1.5px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 1rem;
+}
+
+input::placeholder {
+  color: currentColor;
+  opacity: 0.6;
+}
+
+input[type="number"] {
+  appearance: textfield;
+}
+
+input[type="number"]::-webkit-inner-spin-button {
+  display: none;
 }
